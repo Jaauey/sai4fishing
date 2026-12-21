@@ -873,7 +873,7 @@
         pondName: 'บ่อตกปลาสาย 4 ฟิชชิ่ง',
         fishPricePerKg: 70,
         freeFishKgPerRod: 1,
-        webhookUrl: ''
+        webhookUrl: 'https://script.google.com/macros/s/AKfycbwnm-QmD0o61AzoXJybydxw5Gzpe9U6GQYsNeCo_QbjhJlCHYmSDk9qqb5pS2bWhVPX/exec'
       },
       rodTypes: [
         { id: 'rod-normal', name: 'คันเบ็ดปกติ', price: 150 },
@@ -1019,7 +1019,7 @@
         return {
           ...structuredClone(DEFAULT_STATE),
           ...parsed,
-          settings: { ...DEFAULT_STATE.settings, ...(parsed.settings || {}), pondName: (!parsed.settings?.pondName || parsed.settings.pondName === 'บ่อตกปลาสุขใจ') ? DEFAULT_STATE.settings.pondName : parsed.settings.pondName },
+          settings: { ...DEFAULT_STATE.settings, ...(parsed.settings || {}), pondName: (!parsed.settings?.pondName || parsed.settings.pondName === 'บ่อตกปลาสุขใจ') ? DEFAULT_STATE.settings.pondName : parsed.settings.pondName, webhookUrl: (parsed.settings?.webhookUrl || '').trim() || DEFAULT_STATE.settings.webhookUrl },
           rodTypes: Array.isArray(parsed.rodTypes) && parsed.rodTypes.length ? parsed.rodTypes : structuredClone(DEFAULT_STATE.rodTypes),
           categories: Array.isArray(parsed.categories) && parsed.categories.length ? parsed.categories : structuredClone(DEFAULT_STATE.categories),
           expenseCategories: Array.isArray(parsed.expenseCategories) && parsed.expenseCategories.length ? parsed.expenseCategories : structuredClone(DEFAULT_STATE.expenseCategories),
@@ -2336,6 +2336,7 @@
         cashReceived: Number(row.cashReceived) || 0,
         change: Number(row.change) || 0,
         paidAt: dateStr ? `${dateStr}T12:00:00` : '',
+        slipImageUrl: String(row.slipImageUrl || ''),
         dateStr,
         fromSheet: true
       };
@@ -2594,7 +2595,8 @@
           profit,
           paymentMethod: paymentMethodLabel(b.paymentMethod),
           cashReceived: Number(b.cashReceived) || 0,
-          change: Number(b.change) || 0
+          change: Number(b.change) || 0,
+          slipImageUrl: b.slipImageUrl || ((Array.isArray(b.paymentLogs) ? [...b.paymentLogs].reverse().find((l) => l && l.slipImageUrl)?.slipImageUrl : '') || '')
         };
       });
       return {
@@ -2905,7 +2907,8 @@ function doPost(e) {
       const summarySheet = ss.getSheetByName('สรุปยอดขายรายวัน');
       const bills = [];
       if (billsSheet && billsSheet.getLastRow() > 1) {
-        const rows = billsSheet.getRange(2, 1, billsSheet.getLastRow() - 1, 17).getValues();
+        const colCount = Math.max(17, Math.min(19, billsSheet.getLastColumn()));
+        const rows = billsSheet.getRange(2, 1, billsSheet.getLastRow() - 1, colCount).getValues();
         for (let i = rows.length - 1; i >= 0; i--) {
           const r = rows[i];
           const rowDate = normalizeDateKey_(r[1]);
@@ -2927,7 +2930,8 @@ function doPost(e) {
             profit: Number(r[13]) || 0,
             paymentMethodLabel: String(r[14] || ''),
             cashReceived: Number(r[15]) || 0,
-            change: Number(r[16]) || 0
+            change: Number(r[16]) || 0,
+            slipImageUrl: String(r[17] || '')
           });
           if (!targetDate && bills.length >= 200) break;
         }
@@ -2991,19 +2995,108 @@ function doPost(e) {
       return ContentService.createTextOutput(JSON.stringify({ ok: true, fileUrl: fileUrl, imageUrl: imageUrl })).setMimeType(ContentService.MimeType.JSON);
     }
 
+    const s = data.summary || {};
+    const dateVal = normalizeDateKey_(s.date || '');
     const summarySheet = ss.getSheetByName('สรุปยอดขายรายวัน') || ss.insertSheet('สรุปยอดขายรายวัน');
     const summaryHeaders = ['วันที่', 'จำนวนบิล', 'คันเบ็ดรวม', 'ปลาชั่งออก(กก.)', 'เงินสด', 'โอนเงิน/QR', 'อื่นๆ', 'รายรับรวม', 'ต้นทุนสินค้า', 'กำไรขั้นต้น(หักต้นทุน)', 'รายจ่ายรวม', 'กำไรสุทธิ'];
     if (summarySheet.getLastRow() === 0) summarySheet.appendRow(summaryHeaders);
-    const s = data.summary || {};
-    const dateVal = normalizeDateKey_(s.date || '');
+
+    const billsSheet = ss.getSheetByName('รายละเอียดบิล') || ss.insertSheet('รายละเอียดบิล');
+    const billsHeaders = ['รหัสบิล', 'วันที่', 'เลขบิล', 'ลูกค้า', 'ซุ้ม', 'ประเภท', 'คันเบ็ด', 'สินค้า', 'ปลา(กก.)', 'ค่าปลา', 'ส่วนลด', 'ยอดสุทธิ', 'ต้นทุนสินค้า', 'กำไร(หักต้นทุน)', 'ช่องทาง', 'รับเงิน', 'เงินทอน', 'ลิงก์สลิปโอน/QR', 'ตัวอย่างสลิป'];
+    if (billsSheet.getLastRow() === 0) {
+      billsSheet.appendRow(billsHeaders);
+    } else if (billsSheet.getLastColumn() < billsHeaders.length) {
+      billsSheet.getRange(1, 1, 1, billsHeaders.length).setValues([billsHeaders]);
+    }
+
+    const details = Array.isArray(data.billDetails) ? data.billDetails : [];
+    const existingIds = new Set(billsSheet.getLastRow() > 1 ? billsSheet.getRange(2, 1, billsSheet.getLastRow() - 1, 1).getValues().flat().map(String) : []);
+    details.forEach(function(b) {
+      if (!existingIds.has(String(b.id))) {
+        const slipRaw = String(b.slipImageUrl || '').trim();
+        let slipLink = '';
+        let slipFormula = '';
+        if (slipRaw && (slipRaw.indexOf('http://') === 0 || slipRaw.indexOf('https://') === 0)) {
+          slipLink = slipRaw;
+          const m = slipRaw.match(new RegExp('/d/([^/?#]+)'));
+          const m2 = slipRaw.match(new RegExp('[?&]id=([^&#]+)'));
+          const imgUrl = (m && m[1])
+            ? 'https://drive.google.com/thumbnail?id=' + m[1] + '&sz=w600'
+            : ((m2 && m2[1]) ? 'https://drive.google.com/thumbnail?id=' + m2[1] + '&sz=w600' : slipRaw);
+          slipFormula = '=IMAGE("' + imgUrl + '")';
+        }
+        billsSheet.appendRow([b.id, String(b.date || ''), b.billNo, b.customerName, b.spot, b.type, b.rodsText, b.ordersText, b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, b.paymentMethod, b.cashReceived, b.change, slipLink, slipFormula]);
+        billsSheet.getRange(billsSheet.getLastRow(), 2).setNumberFormat('@');
+      }
+    });
+    formatSheetAsTable_(billsSheet, billsHeaders, { headerBg: '#1e3a8a', weightCols: [9], currencyCols: [10, 11, 12, 13, 14, 16, 17], imageCol: 19, imageRowHeight: 90 });
+
+    // คำนวณยอดสรุปของวันที่ปิดบ่อใหม่จากข้อมูลทั้งหมดในชีท รายละเอียดบิล + บันทึกรายจ่าย (รองรับปิดบ่อซ้ำหลายรอบต่อวัน)
+    let rBillCount = 0;
+    let rTotalRods = 0;
+    let rTotalFishKg = 0;
+    let rCash = 0;
+    let rTransfer = 0;
+    let rOther = 0;
+    let rTotalSales = 0;
+    let rTotalCost = 0;
+
+    if (billsSheet.getLastRow() > 1) {
+      const allBillRows = billsSheet.getRange(2, 1, billsSheet.getLastRow() - 1, 17).getValues();
+      allBillRows.forEach(function(r) {
+        if (normalizeDateKey_(r[1]) !== dateVal) return;
+        rBillCount += 1;
+        const rodsStr = String(r[6] || '');
+        const rodMatches = rodsStr.match(/[x×]\\s*(\\d+)/g) || [];
+        rodMatches.forEach(function(tok) {
+          const n = Number(tok.replace(/[^0-9]/g, '')) || 0;
+          rTotalRods += n;
+        });
+        const fishKg = Number(r[8]) || 0;
+        const grand = Number(r[11]) || 0;
+        const cost = Number(r[12]) || 0;
+        const pmStr = String(r[14] || '').toLowerCase();
+        rTotalFishKg += fishKg;
+        rTotalSales += grand;
+        rTotalCost += cost;
+        if (pmStr.indexOf('โอน') >= 0 || pmStr.indexOf('qr') >= 0 || pmStr === 'transfer') rTransfer += grand;
+        else if (pmStr.indexOf('สด') >= 0 || pmStr === 'cash') rCash += grand;
+        else rOther += grand;
+      });
+    }
+
+    let rExpenses = 0;
+    let hasExpRows = false;
+    const expSheetRef = ss.getSheetByName('บันทึกรายจ่าย');
+    if (expSheetRef && expSheetRef.getLastRow() > 1) {
+      const allExpRows = expSheetRef.getRange(2, 1, expSheetRef.getLastRow() - 1, 5).getValues();
+      allExpRows.forEach(function(er) {
+        if (normalizeDateKey_(er[1]) === dateVal) {
+          rExpenses += Number(er[4]) || 0;
+          hasExpRows = true;
+        }
+      });
+    }
+    if (!hasExpRows && Number(s.totalExpenses)) rExpenses = Number(s.totalExpenses) || 0;
+
+    const round2_ = function(n) { return Math.round((Number(n) || 0) * 100) / 100; };
+    rTotalFishKg = round2_(rTotalFishKg);
+    rCash = round2_(rCash);
+    rTransfer = round2_(rTransfer);
+    rOther = round2_(rOther);
+    rTotalSales = round2_(rTotalSales);
+    rTotalCost = round2_(rTotalCost);
+    const rGrossProfit = round2_(rTotalSales - rTotalCost);
+    rExpenses = round2_(rExpenses);
+    const rNetProfit = round2_(rGrossProfit - rExpenses);
+
     const existingDates = summarySheet.getLastRow() > 1
       ? summarySheet.getRange(2, 1, summarySheet.getLastRow() - 1, 1).getValues().flat().map(normalizeDateKey_)
       : [];
     const matchIdx = existingDates.findIndex(function(d) { return d === dateVal; });
-    const summaryRow = [dateVal, s.billCount || 0, s.totalRods || 0, s.totalFishKg || 0, s.cashTotal || 0, s.transferTotal || 0, s.otherTotal || 0, s.totalSales || 0, s.totalProductCost || 0, s.grossProfit || 0, s.totalExpenses || 0, s.netProfit || 0];
+    const summaryRow = [dateVal, rBillCount, rTotalRods, rTotalFishKg, rCash, rTransfer, rOther, rTotalSales, rTotalCost, rGrossProfit, rExpenses, rNetProfit];
     if (matchIdx >= 0) {
-      const existingBillCount = Number(summarySheet.getRange(matchIdx + 2, 2).getValue()) || 0;
-      if ((Number(s.billCount) || 0) === 0 && existingBillCount > 0 && !data.forceOverwrite) {
+      if ((Number(s.billCount) || 0) === 0 && rBillCount > 0 && !data.forceOverwrite) {
         return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'วันที่นี้มีข้อมูลยอดขายแล้ว กรุณาส่งใหม่เฉพาะเมื่อมีบิลใหม่' })).setMimeType(ContentService.MimeType.JSON);
       }
       const targetRange = summarySheet.getRange(matchIdx + 2, 1, 1, summaryRow.length);
@@ -3014,19 +3107,6 @@ function doPost(e) {
       summarySheet.getRange(summarySheet.getLastRow(), 1).setNumberFormat('@');
     }
     formatSheetAsTable_(summarySheet, summaryHeaders, { headerBg: '#14532d', weightCols: [4], currencyCols: [5, 6, 7, 8, 9, 10, 11, 12] });
-
-    const billsSheet = ss.getSheetByName('รายละเอียดบิล') || ss.insertSheet('รายละเอียดบิล');
-    const billsHeaders = ['รหัสบิล', 'วันที่', 'เลขบิล', 'ลูกค้า', 'ซุ้ม', 'ประเภท', 'คันเบ็ด', 'สินค้า', 'ปลา(กก.)', 'ค่าปลา', 'ส่วนลด', 'ยอดสุทธิ', 'ต้นทุนสินค้า', 'กำไร(หักต้นทุน)', 'ช่องทาง', 'รับเงิน', 'เงินทอน'];
-    if (billsSheet.getLastRow() === 0) billsSheet.appendRow(billsHeaders);
-    const details = Array.isArray(data.billDetails) ? data.billDetails : [];
-    const existingIds = new Set(billsSheet.getLastRow() > 1 ? billsSheet.getRange(2, 1, billsSheet.getLastRow() - 1, 1).getValues().flat().map(String) : []);
-    details.forEach(function(b) {
-      if (!existingIds.has(String(b.id))) {
-        billsSheet.appendRow([b.id, String(b.date || ''), b.billNo, b.customerName, b.spot, b.type, b.rodsText, b.ordersText, b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, b.paymentMethod, b.cashReceived, b.change]);
-        billsSheet.getRange(billsSheet.getLastRow(), 2).setNumberFormat('@');
-      }
-    });
-    formatSheetAsTable_(billsSheet, billsHeaders, { headerBg: '#1e3a8a', weightCols: [9], currencyCols: [10, 11, 12, 13, 14, 16, 17] });
 
     return ContentService.createTextOutput(JSON.stringify({ ok: true, sheets: { summary: true, bills: true } })).setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
@@ -3631,7 +3711,7 @@ function doPost(e) {
       }
       const PUBLIC_APP_URL = 'https://jaauey.github.io/sai4fishing/';
       const base = (window.location.origin && window.location.origin.includes('github.io')) ? `${window.location.origin}${window.location.pathname}` : PUBLIC_APP_URL;
-      const shareUrl = `${base}?api=${encodeURIComponent(url)}`;
+      const shareUrl = (url === DEFAULT_STATE.settings.webhookUrl) ? PUBLIC_APP_URL : `${base}?api=${encodeURIComponent(url)}`;
       const onDone = () => {
         setSettingsWebhookStatus('คัดลอกลิงก์สำหรับเปิดบนเครื่องอื่นแล้ว! ส่งเข้า LINE ให้เครื่องอื่นกดเปิดได้เลย');
         showToast('คัดลอกลิงก์เปิดบนเครื่องอื่นเรียบร้อย');
