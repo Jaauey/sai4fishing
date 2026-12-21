@@ -2353,6 +2353,205 @@
       document.getElementById('co-cash-warn').classList.toggle('hidden', checkoutPaymentMethod !== 'cash' || cash >= t.amountDue);
     }
 
+    function generateReceiptImageDataUrl(bill) {
+      const rods = Array.isArray(bill?.rods) ? bill.rods : [];
+      const orders = Array.isArray(bill?.orders) ? bill.orders : [];
+      const bd = calcBillPaymentBreakdown(bill);
+      const lineItems = [];
+      rods.forEach((r) => lineItems.push({ left: `${r.name} x${r.qty}`, right: formatCurrency((Number(r.price) || 0) * (Number(r.qty) || 0)) }));
+      orders.forEach((o) => lineItems.push({ left: `${o.name} x${o.qty}`, right: formatCurrency((Number(o.price) || 0) * (Number(o.qty) || 0)) }));
+      const fishKg = Math.max(0, Number(bill?.fishWeightKg) || 0);
+      const fishTotal = Number(bill?.fishTotal) || 0;
+      const discount = Math.max(0, Number(bill?.discount) || 0);
+      const grandTotal = Number(bill?.grandTotal) || 0;
+      const hasSplit = bill?.alreadyPaidAmount != null && Number(bill.alreadyPaidAmount) > 0;
+
+      const W = 560;
+      const pad = 28;
+      const rowH = 26;
+      const headerH = 116;
+      const infoH = 92 + (bill?.openedAt ? 24 : 0);
+      const itemsH = 34 + Math.max(1, lineItems.length) * rowH + (fishKg > 0 || fishTotal > 0 ? rowH : 0) + (discount > 0 ? rowH : 0);
+      const totalH = 92 + (hasSplit ? 52 : 0) + Math.max(1, bd.rounds.length) * 22;
+      const footerH = 54;
+      const H = headerH + infoH + itemsH + totalH + footerH;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return '';
+
+      const fontSans = "'Noto Sans Thai', 'Inter', sans-serif";
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, W, H);
+
+      // Header bar
+      ctx.fillStyle = '#14532d';
+      ctx.fillRect(0, 0, W, headerH);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `bold 24px ${fontSans}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(appState?.settings?.pondName || 'บ่อตกปลาสาย 4 ฟิชชิ่ง', W / 2, 46);
+      ctx.font = `600 15px ${fontSans}`;
+      ctx.fillStyle = '#dcfce7';
+      ctx.fillText('ใบเสร็จรับเงิน / สรุปรายการบิล', W / 2, 74);
+      ctx.font = `bold 16px ${fontSans}`;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(`บิล #${bill?.billNo || '-'}`, W / 2, 100);
+
+      let y = headerH + 28;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#1e293b';
+      ctx.font = `bold 16px ${fontSans}`;
+      ctx.fillText(`ลูกค้า: ${bill?.customerName || 'ลูกค้า'}`, pad, y);
+      y += 24;
+      ctx.font = `14px ${fontSans}`;
+      ctx.fillStyle = '#475569';
+      if (bill?.spot) {
+        ctx.fillText(`ซุ้ม/ตำแหน่ง: ${bill.spot}`, pad, y);
+        y += 22;
+      }
+      const paidDate = toLocalDateStr(bill?.paidAt || new Date().toISOString());
+      const paidTime = formatTimeTH(bill?.paidAt || new Date().toISOString());
+      ctx.fillText(bill?.openedAt ? `วันที่: ${paidDate}  |  เปิด ${formatTimeTH(bill.openedAt)} - ปิด ${paidTime} น.` : `วันที่: ${paidDate}  |  เวลา ${paidTime} น.`, pad, y);
+      y += 22;
+      if (bill?.openedAt) {
+        ctx.fillStyle = '#0f766e';
+        ctx.font = `bold 14px ${fontSans}`;
+        ctx.fillText(`ระยะเวลาที่เปิดบิล: ${formatDuration(bill.openedAt, bill.paidAt)}`, pad, y);
+        y += 24;
+      }
+
+      const drawDash = () => {
+        ctx.save();
+        ctx.setLineDash([5, 5]);
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.beginPath();
+        ctx.moveTo(pad, y);
+        ctx.lineTo(W - pad, y);
+        ctx.stroke();
+        ctx.restore();
+        y += 22;
+      };
+
+      drawDash();
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `bold 15px ${fontSans}`;
+      ctx.fillText('รายการ', pad, y);
+      ctx.textAlign = 'right';
+      ctx.fillText('จำนวนเงิน', W - pad, y);
+      y += 24;
+
+      ctx.font = `14px ${fontSans}`;
+      if (lineItems.length === 0) {
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillText('ไม่มีรายการคันเบ็ดหรือสินค้าเพิ่มเติม', pad, y);
+        y += rowH;
+      } else {
+        lineItems.forEach((it) => {
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#334155';
+          ctx.fillText(it.left.slice(0, 34), pad, y);
+          ctx.textAlign = 'right';
+          ctx.fillStyle = '#0f172a';
+          ctx.fillText(it.right, W - pad, y);
+          y += rowH;
+        });
+      }
+
+      if (fishKg > 0 || fishTotal > 0) {
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#0369a1';
+        ctx.fillText(`ปลาชั่งออก (${formatKg(fishKg)} กก.)`, pad, y);
+        ctx.textAlign = 'right';
+        ctx.fillText(formatCurrency(fishTotal), W - pad, y);
+        y += rowH;
+      }
+      if (discount > 0) {
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#be123c';
+        ctx.fillText('ส่วนลด', pad, y);
+        ctx.textAlign = 'right';
+        ctx.fillText(`-${formatCurrency(discount)}`, W - pad, y);
+        y += rowH;
+      }
+
+      y += 4;
+      drawDash();
+
+      if (hasSplit) {
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#64748b';
+        ctx.font = `14px ${fontSans}`;
+        ctx.fillText('จ่ายแล้วระหว่างวัน', pad, y);
+        ctx.textAlign = 'right';
+        ctx.fillText(formatCurrency(bill.alreadyPaidAmount || 0), W - pad, y);
+        y += 24;
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#047857';
+        ctx.font = `bold 14px ${fontSans}`;
+        ctx.fillText('ชำระตอนปิดบิล', pad, y);
+        ctx.textAlign = 'right';
+        ctx.fillText(formatCurrency(bill.paidAtCheckout || 0), W - pad, y);
+        y += 26;
+      }
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `bold 20px ${fontSans}`;
+      ctx.fillText('ยอดรวมทั้งบิล', pad, y);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#047857';
+      ctx.fillText(formatCurrency(grandTotal), W - pad, y);
+      y += 30;
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#334155';
+      ctx.font = `bold 13px ${fontSans}`;
+      ctx.fillText(`ช่องทางชำระ: ${bd.summaryLabel}`, pad, y);
+      y += 22;
+
+      ctx.font = `12px ${fontSans}`;
+      ctx.fillStyle = '#64748b';
+      bd.rounds.forEach((r) => {
+        ctx.textAlign = 'left';
+        ctx.fillText(`• ${r.label} (${r.paymentMethodLabel})`.slice(0, 42), pad, y);
+        ctx.textAlign = 'right';
+        ctx.fillText(formatCurrency(r.amount), W - pad, y);
+        y += 20;
+      });
+
+      y += 14;
+      drawDash();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#64748b';
+      ctx.font = `13px ${fontSans}`;
+      ctx.fillText('ขอบคุณที่ใช้บริการครับ', W / 2, Math.min(H - 18, y + 6));
+
+      return canvas.toDataURL('image/jpeg', 0.82);
+    }
+
+    async function ensureReceiptImageOnDrive(bill) {
+      if (!bill || (bill.receiptImageUrl && /^https?:\/\//i.test(bill.receiptImageUrl))) return bill?.receiptImageUrl || '';
+      if (!appState?.settings?.webhookUrl) return '';
+      try {
+        const dataUrl = generateReceiptImageDataUrl(bill);
+        if (!dataUrl || !dataUrl.startsWith('data:image/')) return '';
+        const safeNo = String(bill.billNo || bill.id || Date.now()).replace(/[^a-zA-Z0-9_-]/g, '');
+        const dStr = toLocalDateStr(bill.paidAt || new Date().toISOString());
+        const up = await uploadImageDataUrlToDrive(dataUrl, `receipt_${dStr}_${safeNo}_${Date.now()}.jpg`, 'ใบเสร็จ_บ่อตกปลาสาย4');
+        if (up && up.imageUrl) {
+          bill.receiptImageUrl = up.imageUrl;
+          return up.imageUrl;
+        }
+      } catch (err) {
+        console.warn('Receipt image upload failed:', err);
+      }
+      return '';
+    }
+
     function confirmCheckout() {
       const idx = (appState.activeBills || []).findIndex((b) => b.id === checkoutBillId);
       if (idx === -1) return;
@@ -2403,6 +2602,9 @@
       renderBillsList();
       showToast(`ปิดบิล #${paid.billNo} เรียบร้อย`);
       openPaidBillDetailModal(paid.id);
+      ensureReceiptImageOnDrive(paid).then((rUrl) => {
+        if (rUrl) saveState();
+      });
     }
 
     // ประวัติ & สรุปยอด
@@ -2750,6 +2952,7 @@
           otherPaid: bd.other,
           cashReceived: Number(b.cashReceived) || 0,
           change: Number(b.change) || 0,
+          receiptImageUrl: b.receiptImageUrl || '',
           slipImageUrl: bd.slipUrls[bd.slipUrls.length - 1] || '',
           slipImageUrls: bd.slipUrls,
           paymentRounds: bd.rounds
@@ -2813,9 +3016,19 @@
       saveState();
       const btn = document.getElementById('cp-send-btn');
       btn.disabled = true;
-      btn.textContent = 'กำลังส่งข้อมูล...';
+      btn.textContent = 'กำลังสร้างรูปใบเสร็จและส่งข้อมูล...';
       try {
-        const res = await fetch(url, { method: 'POST', body: JSON.stringify(payload) });
+        const dayBills = (appState.paidBills || []).filter((b) => toLocalDateStr(b.paidAt) === dateStr);
+        let generatedAny = false;
+        for (let i = 0; i < dayBills.length; i++) {
+          if (!dayBills[i].receiptImageUrl) {
+            const uploadedUrl = await ensureReceiptImageOnDrive(dayBills[i]);
+            if (uploadedUrl) generatedAny = true;
+          }
+        }
+        if (generatedAny) saveState(true);
+        const finalPayload = getClosePondPayload(dateStr);
+        const res = await fetch(url, { method: 'POST', body: JSON.stringify(finalPayload) });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const json = await res.json();
         if (!json.ok) throw new Error(json.error || 'บันทึกไม่สำเร็จ');
@@ -3158,10 +3371,10 @@ function doPost(e) {
     if (summarySheet.getLastRow() === 0) summarySheet.appendRow(summaryHeaders);
 
     const billsSheet = ss.getSheetByName('รายละเอียดบิล') || ss.insertSheet('รายละเอียดบิล');
-    const billsHeaders = ['รหัสบิล', 'วันที่', 'เลขบิล', 'ลูกค้า', 'ซุ้ม', 'ประเภท', 'คันเบ็ด', 'สินค้า', 'ปลา(กก.)', 'ค่าปลา', 'ส่วนลด', 'ยอดสุทธิ', 'ต้นทุนสินค้า', 'กำไร(หักต้นทุน)', 'ช่องทาง', 'รับเงิน', 'เงินทอน', 'ลิงก์สลิปโอน/QR', 'ตัวอย่างสลิป'];
+    const billsHeaders = ['รหัสบิล', 'วันที่', 'เลขบิล', 'ลูกค้า', 'ซุ้ม', 'ประเภท', 'คันเบ็ด', 'สินค้า', 'ปลา(กก.)', 'ค่าปลา', 'ส่วนลด', 'ยอดสุทธิ', 'ต้นทุนสินค้า', 'กำไร(หักต้นทุน)', 'ช่องทาง', 'รับเงิน', 'เงินทอน', 'ลิงก์รูปใบเสร็จ', 'ตัวอย่างรูปใบเสร็จ'];
     if (billsSheet.getLastRow() === 0) {
       billsSheet.appendRow(billsHeaders);
-    } else if (billsSheet.getLastColumn() < billsHeaders.length) {
+    } else {
       billsSheet.getRange(1, 1, 1, billsHeaders.length).setValues([billsHeaders]);
     }
 
@@ -3182,28 +3395,48 @@ function doPost(e) {
 
     const details = Array.isArray(data.billDetails) ? data.billDetails : [];
     const existingIds = new Set(billsSheet.getLastRow() > 1 ? billsSheet.getRange(2, 1, billsSheet.getLastRow() - 1, 1).getValues().flat().map(String) : []);
+    const existingSlipBillIds = new Set(slipSheet.getLastRow() > 1 ? slipSheet.getRange(2, 1, slipSheet.getLastRow() - 1, 1).getValues().flat().map(String) : []);
     let addedSlipRows = false;
     details.forEach(function(b) {
-      if (!existingIds.has(String(b.id))) {
-        const allSlips = Array.isArray(b.slipImageUrls) && b.slipImageUrls.length
-          ? b.slipImageUrls.filter(function(u) { return u && (String(u).indexOf('http://') === 0 || String(u).indexOf('https://') === 0); })
-          : [];
-        const fallbackSlip = String(b.slipImageUrl || '').trim();
-        if (allSlips.length === 0 && fallbackSlip && (fallbackSlip.indexOf('http://') === 0 || fallbackSlip.indexOf('https://') === 0)) {
-          allSlips.push(fallbackSlip);
-        }
-        const slipLinkAll = allSlips.join('\\n');
-        const previewSlipObj = allSlips.length > 0 ? makeSlipFormula_(allSlips[allSlips.length - 1]) : { link: '', formula: '' };
-        billsSheet.appendRow([b.id, String(b.date || ''), b.billNo, b.customerName, b.spot, b.type, b.rodsText, b.ordersText, b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, b.paymentMethod, b.cashReceived, b.change, slipLinkAll, previewSlipObj.formula]);
-        billsSheet.getRange(billsSheet.getLastRow(), 2).setNumberFormat('@');
+      const bId = String(b.id || '');
+      const allSlips = Array.isArray(b.slipImageUrls) && b.slipImageUrls.length
+        ? b.slipImageUrls.filter(function(u) { return u && (String(u).indexOf('http://') === 0 || String(u).indexOf('https://') === 0); })
+        : [];
+      const fallbackSlip = String(b.slipImageUrl || '').trim();
+      if (allSlips.length === 0 && fallbackSlip && (fallbackSlip.indexOf('http://') === 0 || fallbackSlip.indexOf('https://') === 0)) {
+        allSlips.push(fallbackSlip);
+      }
+      const slipLinkAll = allSlips.join('\\n');
+      const previewSlipObj = allSlips.length > 0 ? makeSlipFormula_(allSlips[allSlips.length - 1]) : { link: '', formula: '' };
 
+      const receiptObj = makeSlipFormula_(b.receiptImageUrl || '');
+      if (!existingIds.has(bId)) {
+        billsSheet.appendRow([b.id, String(b.date || ''), b.billNo, b.customerName, b.spot, b.type, b.rodsText, b.ordersText, b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, b.paymentMethod, b.cashReceived, b.change, receiptObj.link, receiptObj.formula]);
+        billsSheet.getRange(billsSheet.getLastRow(), 2).setNumberFormat('@');
+      }
+
+      if (!existingSlipBillIds.has(bId)) {
         const rounds = Array.isArray(b.paymentRounds) ? b.paymentRounds : [];
-        rounds.forEach(function(rd) {
-          const sp = makeSlipFormula_(rd.slipImageUrl || '');
-          slipSheet.appendRow([b.id, String(b.date || ''), b.billNo, b.customerName, rd.label || '', rd.paymentMethodLabel || '', Number(rd.amount) || 0, sp.link, sp.formula]);
+        if (rounds.length > 0) {
+          rounds.forEach(function(rd) {
+            const sp = makeSlipFormula_(rd.slipImageUrl || '');
+            slipSheet.appendRow([b.id, String(b.date || ''), b.billNo, b.customerName, rd.label || 'ชำระเงิน', rd.paymentMethodLabel || b.paymentMethod || '', Number(rd.amount) || 0, sp.link, sp.formula]);
+            slipSheet.getRange(slipSheet.getLastRow(), 2).setNumberFormat('@');
+            addedSlipRows = true;
+          });
+        } else if (allSlips.length > 0) {
+          allSlips.forEach(function(su, si) {
+            const sp = makeSlipFormula_(su);
+            slipSheet.appendRow([b.id, String(b.date || ''), b.billNo, b.customerName, 'สลิปการโอนที่ ' + (si + 1), b.paymentMethod || '', si === 0 ? (Number(b.grandTotal) || 0) : 0, sp.link, sp.formula]);
+            slipSheet.getRange(slipSheet.getLastRow(), 2).setNumberFormat('@');
+            addedSlipRows = true;
+          });
+        } else {
+          slipSheet.appendRow([b.id, String(b.date || ''), b.billNo, b.customerName, 'ชำระเงิน (สรุปจากบิล)', b.paymentMethod || '', Number(b.grandTotal) || 0, '', '']);
           slipSheet.getRange(slipSheet.getLastRow(), 2).setNumberFormat('@');
           addedSlipRows = true;
-        });
+        }
+        existingSlipBillIds.add(bId);
       }
     });
     formatSheetAsTable_(billsSheet, billsHeaders, { headerBg: '#1e3a8a', weightCols: [9], currencyCols: [10, 11, 12, 13, 14, 16, 17], imageCol: 19, imageRowHeight: 90 });
