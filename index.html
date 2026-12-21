@@ -633,9 +633,18 @@
           <input id="set-free-fish-per-rod" type="number" step="0.1" min="0" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
         </div>
       </div>
+      <div class="pt-3 border-t border-slate-100 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <label for="set-webhook-url" class="block text-xs font-bold text-slate-700">ลิงก์ Google Apps Script (Web App URL)</label>
+          <button type="button" onclick="openAppsScriptModal()" class="text-xs font-bold text-brand-700 hover:underline cursor-pointer">ดูโค้ด Apps Script</button>
+        </div>
+        <input id="set-webhook-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+        <button type="button" id="set-webhook-test-btn" onclick="testSettingsWebhook()" class="w-full min-h-[42px] px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold cursor-pointer transition">🔌 ทดสอบการเชื่อมต่อ Google Apps Script</button>
+        <div id="set-webhook-status" class="hidden rounded-xl p-2.5 text-xs font-bold"></div>
+      </div>
       <div class="flex justify-end gap-2 pt-2">
-        <button type="button" onclick="closeModal('modal-settings')" class="px-4 py-2 rounded-xl bg-slate-100 text-xs font-bold cursor-pointer">ยกเลิก</button>
-        <button type="button" onclick="saveSettings()" class="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold cursor-pointer">บันทึกการตั้งค่า</button>
+        <button type="button" onclick="closeModal('modal-settings')" class="min-h-[42px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-sm font-bold cursor-pointer">ยกเลิก</button>
+        <button type="button" onclick="saveSettings()" class="min-h-[42px] px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold cursor-pointer">บันทึกการตั้งค่า</button>
       </div>
     </div>
   </div>
@@ -3578,10 +3587,48 @@ function doPost(e) {
       );
     }
 
+    function setSettingsWebhookStatus(msg, isError = false) {
+      const el = document.getElementById('set-webhook-status');
+      if (!el) return;
+      el.className = `rounded-xl p-2.5 text-xs font-bold ${isError ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}`;
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    }
+
+    async function testSettingsWebhook() {
+      const url = (document.getElementById('set-webhook-url')?.value || '').trim();
+      if (!url) {
+        setSettingsWebhookStatus('กรุณากรอกลิงก์ Google Apps Script (Web App URL) ก่อนทดสอบ', true);
+        return;
+      }
+      const btn = document.getElementById('set-webhook-test-btn');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'กำลังทดสอบการเชื่อมต่อ...';
+      }
+      try {
+        const res = await fetch(url, { method: 'POST', body: JSON.stringify({ action: 'ping' }) });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json();
+        setSettingsWebhookStatus(json.ok ? '✅ เชื่อมต่อ Google Apps Script และ Google Sheet สำเร็จ!' : (json.error || 'การเชื่อมต่อผิดพลาด'), !json.ok);
+      } catch (e) {
+        setSettingsWebhookStatus('เชื่อมต่อไม่สำเร็จ: ' + e.message, true);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '🔌 ทดสอบการเชื่อมต่อ Google Apps Script';
+        }
+      }
+    }
+
     function openSettingsModal() {
       document.getElementById('set-pond-name').value = appState.settings.pondName || '';
       document.getElementById('set-fish-price').value = String(appState.settings.fishPricePerKg ?? 70);
       document.getElementById('set-free-fish-per-rod').value = String(appState.settings.freeFishKgPerRod ?? 1);
+      const urlEl = document.getElementById('set-webhook-url');
+      if (urlEl) urlEl.value = appState.settings.webhookUrl || '';
+      const statusEl = document.getElementById('set-webhook-status');
+      if (statusEl) statusEl.classList.add('hidden');
       openModal('modal-settings');
     }
 
@@ -3591,6 +3638,8 @@ function doPost(e) {
       const rawFreeFish = document.getElementById('set-free-fish-per-rod').value;
       appState.settings.fishPricePerKg = rawFishPrice === '' ? 0 : Math.max(0, Number(rawFishPrice) || 0);
       appState.settings.freeFishKgPerRod = rawFreeFish === '' ? 0 : Math.max(0, Number(rawFreeFish) || 0);
+      const urlEl = document.getElementById('set-webhook-url');
+      if (urlEl) appState.settings.webhookUrl = urlEl.value.trim();
       saveState();
       closeModal('modal-settings');
       renderHeaderAndKPIs();
