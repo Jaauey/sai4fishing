@@ -845,6 +845,11 @@
         <div id="pbd-change-row" class="flex justify-between text-emerald-700 font-bold"><span>เงินทอน</span><span id="pbd-change" class="tabular-nums">฿0</span></div>
       </div>
 
+      <div id="pbd-payment-logs-section" class="hidden rounded-xl bg-sky-50/70 border border-sky-200 p-3 space-y-2 text-xs">
+        <p class="font-extrabold text-sky-900">📎 ประวัติการชำระเงินและสลิปโอน/QR ทั้งหมด</p>
+        <div id="pbd-payment-logs-list" class="space-y-2"></div>
+      </div>
+
       <div class="no-print flex gap-2">
         <button type="button" onclick="printReceiptModal()" class="flex-1 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold cursor-pointer">🖨️ พิมพ์ใบเสร็จ</button>
         <button type="button" onclick="closeModal('modal-paid-bill-detail')" class="flex-1 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer">ปิดหน้าต่าง</button>
@@ -1194,6 +1199,102 @@
       const discount = Math.max(0, Number(bill.discount) || 0);
       const grandTotal = round2(Math.max(0, rodTotal + orderTotal + fishTotal - discount));
       return { totalRods, rodTotal, orderTotal, fishWeightKg, freeFishKg, chargedFishKg, fishPricePerKg, fishTotal, discount, grandTotal };
+    }
+
+    function calcBillPaymentBreakdown(bill) {
+      const grandTotal = round2(Number(bill?.grandTotal) || 0);
+      const logs = Array.isArray(bill?.paymentLogs) ? bill.paymentLogs : [];
+      const rounds = [];
+      let cash = 0;
+      let transfer = 0;
+      let other = 0;
+      const slipSet = new Set();
+      const slipUrls = [];
+      const pushSlip = (u) => {
+        const s = String(u || '').trim();
+        if (!s || slipSet.has(s)) return;
+        slipSet.add(s);
+        slipUrls.push(s);
+      };
+
+      const addAmt = (method, amt) => {
+        const v = round2(Math.max(0, Number(amt) || 0));
+        if (method === 'cash') cash = round2(cash + v);
+        else if (method === 'transfer') transfer = round2(transfer + v);
+        else other = round2(other + v);
+      };
+
+      if (bill?.fromSheet) {
+        const rawSlip = String(bill.slipImageUrl || '');
+        rawSlip.split(/\n+/).forEach(pushSlip);
+        addAmt(bill.paymentMethod || 'other', grandTotal);
+        return {
+          rounds: [],
+          cash,
+          transfer,
+          other,
+          slipUrls,
+          summaryLabel: paymentMethodLabel(bill.paymentMethod || 'other'),
+          isMixed: false
+        };
+      }
+
+      if (logs.length > 0) {
+        logs.forEach((l) => {
+          const m = l?.paymentMethod || 'cash';
+          const amt = round2(Math.max(0, Number(l?.amount) || 0));
+          const slip = String(l?.slipImageUrl || '').trim();
+          addAmt(m, amt);
+          pushSlip(slip);
+          rounds.push({
+            label: String(l?.label || 'ชำระระหว่างวัน'),
+            paymentMethod: m,
+            paymentMethodLabel: paymentMethodLabel(m),
+            amount: amt,
+            paidAt: l?.paidAt || bill?.openedAt || '',
+            slipImageUrl: slip
+          });
+        });
+        const checkoutAmt = bill?.paidAtCheckout != null ? round2(Math.max(0, Number(bill.paidAtCheckout) || 0)) : 0;
+        const checkoutSlip = String(bill?.slipImageUrl || '').trim();
+        if (checkoutAmt > 0 || checkoutSlip) {
+          const cm = bill?.paymentMethod || 'cash';
+          addAmt(cm, checkoutAmt);
+          pushSlip(checkoutSlip);
+          rounds.push({
+            label: 'ชำระตอนปิดบิล (ปลา/สินค้าตกหล่น)',
+            paymentMethod: cm,
+            paymentMethodLabel: paymentMethodLabel(cm),
+            amount: checkoutAmt,
+            paidAt: bill?.paidAt || '',
+            slipImageUrl: checkoutSlip
+          });
+        }
+      } else {
+        const cm = bill?.paymentMethod || 'cash';
+        const cs = String(bill?.slipImageUrl || '').trim();
+        addAmt(cm, grandTotal);
+        pushSlip(cs);
+        rounds.push({
+          label: bill?.isWalkin ? 'ขายหน้าร้าน (ไม่ระบุบิล)' : 'ชำระตอนปิดบิล',
+          paymentMethod: cm,
+          paymentMethodLabel: paymentMethodLabel(cm),
+          amount: grandTotal,
+          paidAt: bill?.paidAt || '',
+          slipImageUrl: cs
+        });
+      }
+
+      const parts = [];
+      if (cash > 0) parts.push(`เงินสด ${formatCurrency(cash)}`);
+      if (transfer > 0) parts.push(`โอนเงิน/QR ${formatCurrency(transfer)}`);
+      if (other > 0) parts.push(`อื่นๆ ${formatCurrency(other)}`);
+      const isMixed = [cash > 0, transfer > 0, other > 0].filter(Boolean).length > 1;
+      const summaryLabel = isMixed
+        ? parts.join(', ')
+        : (cash > 0 ? paymentMethodLabel('cash') : (transfer > 0 ? paymentMethodLabel('transfer') : paymentMethodLabel(bill?.paymentMethod || 'other')));
+
+      return { rounds, cash, transfer, other, slipUrls, summaryLabel, isMixed };
     }
 
     function calcBillOrderCost(bill) {
@@ -2419,9 +2520,9 @@
       const totalAmt = round2(list.reduce((s, b) => s + (Number(b.grandTotal) || 0), 0));
       const totalProductCost = round2(list.reduce((s, b) => s + calcBillOrderCost(b), 0));
       const totalProfitAfterCost = round2(totalAmt - totalProductCost);
-      const cashAmt = round2(list.filter((b) => b.paymentMethod === 'cash').reduce((s, b) => s + (Number(b.grandTotal) || 0), 0));
-      const transferAmt = round2(list.filter((b) => b.paymentMethod === 'transfer').reduce((s, b) => s + (Number(b.grandTotal) || 0), 0));
-      const otherAmt = round2(list.filter((b) => b.paymentMethod === 'other').reduce((s, b) => s + (Number(b.grandTotal) || 0), 0));
+      const cashAmt = round2(list.reduce((s, b) => s + calcBillPaymentBreakdown(b).cash, 0));
+      const transferAmt = round2(list.reduce((s, b) => s + calcBillPaymentBreakdown(b).transfer, 0));
+      const otherAmt = round2(list.reduce((s, b) => s + calcBillPaymentBreakdown(b).other, 0));
       document.getElementById('history-summary-cards').innerHTML = `
         <div class="bg-white rounded-2xl border border-slate-200 p-3"><p class="text-[11px] text-slate-500">จำนวนบิล</p><p class="text-lg font-extrabold mt-1">${list.length}</p></div>
         <div class="bg-white rounded-2xl border border-slate-200 p-3"><p class="text-[11px] text-slate-500">ยอดขายรวม</p><p class="text-lg font-extrabold text-brand-700 tabular-nums mt-1">${formatCurrency(totalAmt)}</p></div>
@@ -2526,13 +2627,62 @@
         document.getElementById('pbd-checkout-paid').textContent = formatCurrency(b.paidAtCheckout || 0);
       }
 
-      document.getElementById('pbd-payment-method').textContent = paymentMethodLabel(b.paymentMethod);
+      const bd = calcBillPaymentBreakdown(b);
+      document.getElementById('pbd-payment-method').textContent = bd.summaryLabel;
       const isCash = b.paymentMethod === 'cash';
       document.getElementById('pbd-cash-row').classList.toggle('hidden', !isCash);
       document.getElementById('pbd-change-row').classList.toggle('hidden', !isCash);
       if (isCash) {
         document.getElementById('pbd-cash-received').textContent = formatCurrency(b.cashReceived ?? grandTotal);
         document.getElementById('pbd-change').textContent = formatCurrency(b.change ?? 0);
+      }
+
+      const logsSec = document.getElementById('pbd-payment-logs-section');
+      const logsList = document.getElementById('pbd-payment-logs-list');
+      if (logsSec && logsList) {
+        const showLogs = bd.rounds.some((r) => !!r.slipImageUrl) || bd.rounds.length > 1 || (b.fromSheet && bd.slipUrls.length > 0);
+        logsSec.classList.toggle('hidden', !showLogs);
+        if (showLogs) {
+          if (bd.rounds.length > 0) {
+            logsList.innerHTML = bd.rounds.map((r) => {
+              const slipSrc = r.slipImageUrl ? normalizeDriveImageUrl(r.slipImageUrl) : '';
+              const isHttp = r.slipImageUrl && /^https?:\/\//i.test(r.slipImageUrl);
+              const slipHtml = r.slipImageUrl
+                ? `<div class="mt-1.5 space-y-1">
+                    <img src="${escapeHtml(slipSrc)}" alt="สลิปโอนเงิน" class="max-h-40 w-full object-contain rounded-lg border border-sky-200 bg-white" />
+                    ${isHttp ? `<a href="${escapeHtml(r.slipImageUrl)}" target="_blank" rel="noopener" class="inline-block text-[11px] font-bold text-sky-700 underline">เปิดดูรูปสลิปขนาดเต็ม ↗</a>` : ''}
+                  </div>`
+                : '';
+              const timeStr = r.paidAt ? ` • ${formatTimeTH(r.paidAt)} น.` : '';
+              return `
+                <div class="rounded-lg bg-white border border-sky-200 p-2.5">
+                  <div class="flex items-start justify-between gap-2">
+                    <div>
+                      <p class="font-bold text-slate-900">${escapeHtml(r.label)}</p>
+                      <p class="text-[11px] text-slate-500">${escapeHtml(r.paymentMethodLabel)}${escapeHtml(timeStr)}</p>
+                    </div>
+                    <span class="font-extrabold text-brand-700 tabular-nums shrink-0">${formatCurrency(r.amount)}</span>
+                  </div>
+                  ${slipHtml}
+                </div>
+              `;
+            }).join('');
+          } else {
+            logsList.innerHTML = bd.slipUrls.map((u, idx) => {
+              const slipSrc = normalizeDriveImageUrl(u);
+              const isHttp = /^https?:\/\//i.test(u);
+              return `
+                <div class="rounded-lg bg-white border border-sky-200 p-2 space-y-1">
+                  <p class="font-bold text-slate-800">สลิปที่ ${idx + 1}</p>
+                  <img src="${escapeHtml(slipSrc)}" alt="สลิปโอนเงิน ${idx + 1}" class="max-h-40 w-full object-contain rounded-lg border border-sky-100 bg-white" />
+                  ${isHttp ? `<a href="${escapeHtml(u)}" target="_blank" rel="noopener" class="inline-block text-[11px] font-bold text-sky-700 underline">เปิดดูรูปสลิปขนาดเต็ม ↗</a>` : ''}
+                </div>
+              `;
+            }).join('');
+          }
+        } else {
+          logsList.innerHTML = '';
+        }
       }
 
       openModal('modal-paid-bill-detail');
@@ -2571,13 +2721,14 @@
       const netProfit = round2(grossProfit - totalExpenses);
       const totalRods = bills.reduce((s, b) => s + (b.rods || []).reduce((rs, r) => rs + (Number(r.qty) || 0), 0), 0);
       const totalFishKg = round2(bills.reduce((s, b) => s + (Number(b.fishWeightKg) || 0), 0));
-      const cashTotal = round2(bills.filter((b) => b.paymentMethod === 'cash').reduce((s, b) => s + (Number(b.grandTotal) || 0), 0));
-      const transferTotal = round2(bills.filter((b) => b.paymentMethod === 'transfer').reduce((s, b) => s + (Number(b.grandTotal) || 0), 0));
-      const otherTotal = round2(bills.filter((b) => b.paymentMethod === 'other').reduce((s, b) => s + (Number(b.grandTotal) || 0), 0));
+      const cashTotal = round2(bills.reduce((s, b) => s + calcBillPaymentBreakdown(b).cash, 0));
+      const transferTotal = round2(bills.reduce((s, b) => s + calcBillPaymentBreakdown(b).transfer, 0));
+      const otherTotal = round2(bills.reduce((s, b) => s + calcBillPaymentBreakdown(b).other, 0));
       const billDetails = bills.map((b) => {
         const orderCost = calcBillOrderCost(b);
         const grandTotal = Number(b.grandTotal) || 0;
         const profit = round2(grandTotal - orderCost);
+        const bd = calcBillPaymentBreakdown(b);
         return {
           id: b.id,
           date: dateStr,
@@ -2593,10 +2744,15 @@
           grandTotal,
           orderCost,
           profit,
-          paymentMethod: paymentMethodLabel(b.paymentMethod),
+          paymentMethod: bd.summaryLabel,
+          cashPaid: bd.cash,
+          transferPaid: bd.transfer,
+          otherPaid: bd.other,
           cashReceived: Number(b.cashReceived) || 0,
           change: Number(b.change) || 0,
-          slipImageUrl: b.slipImageUrl || ((Array.isArray(b.paymentLogs) ? [...b.paymentLogs].reverse().find((l) => l && l.slipImageUrl)?.slipImageUrl : '') || '')
+          slipImageUrl: bd.slipUrls[bd.slipUrls.length - 1] || '',
+          slipImageUrls: bd.slipUrls,
+          paymentRounds: bd.rounds
         };
       });
       return {
@@ -3009,27 +3165,51 @@ function doPost(e) {
       billsSheet.getRange(1, 1, 1, billsHeaders.length).setValues([billsHeaders]);
     }
 
+    const slipSheet = ss.getSheetByName('ประวัติชำระและสลิป') || ss.insertSheet('ประวัติชำระและสลิป');
+    const slipHeaders = ['รหัสบิล', 'วันที่', 'เลขบิล', 'ลูกค้า', 'รายการชำระ', 'ช่องทาง', 'ยอดชำระ', 'ลิงก์สลิป', 'ตัวอย่างสลิป'];
+    if (slipSheet.getLastRow() === 0) slipSheet.appendRow(slipHeaders);
+
+    const makeSlipFormula_ = function(raw) {
+      const s = String(raw || '').trim();
+      if (!s || (s.indexOf('http://') !== 0 && s.indexOf('https://') !== 0)) return { link: '', formula: '' };
+      const m = s.match(new RegExp('/d/([^/?#]+)'));
+      const m2 = s.match(new RegExp('[?&]id=([^&#]+)'));
+      const imgUrl = (m && m[1])
+        ? 'https://drive.google.com/thumbnail?id=' + m[1] + '&sz=w600'
+        : ((m2 && m2[1]) ? 'https://drive.google.com/thumbnail?id=' + m2[1] + '&sz=w600' : s);
+      return { link: s, formula: '=IMAGE("' + imgUrl + '")' };
+    };
+
     const details = Array.isArray(data.billDetails) ? data.billDetails : [];
     const existingIds = new Set(billsSheet.getLastRow() > 1 ? billsSheet.getRange(2, 1, billsSheet.getLastRow() - 1, 1).getValues().flat().map(String) : []);
+    let addedSlipRows = false;
     details.forEach(function(b) {
       if (!existingIds.has(String(b.id))) {
-        const slipRaw = String(b.slipImageUrl || '').trim();
-        let slipLink = '';
-        let slipFormula = '';
-        if (slipRaw && (slipRaw.indexOf('http://') === 0 || slipRaw.indexOf('https://') === 0)) {
-          slipLink = slipRaw;
-          const m = slipRaw.match(new RegExp('/d/([^/?#]+)'));
-          const m2 = slipRaw.match(new RegExp('[?&]id=([^&#]+)'));
-          const imgUrl = (m && m[1])
-            ? 'https://drive.google.com/thumbnail?id=' + m[1] + '&sz=w600'
-            : ((m2 && m2[1]) ? 'https://drive.google.com/thumbnail?id=' + m2[1] + '&sz=w600' : slipRaw);
-          slipFormula = '=IMAGE("' + imgUrl + '")';
+        const allSlips = Array.isArray(b.slipImageUrls) && b.slipImageUrls.length
+          ? b.slipImageUrls.filter(function(u) { return u && (String(u).indexOf('http://') === 0 || String(u).indexOf('https://') === 0); })
+          : [];
+        const fallbackSlip = String(b.slipImageUrl || '').trim();
+        if (allSlips.length === 0 && fallbackSlip && (fallbackSlip.indexOf('http://') === 0 || fallbackSlip.indexOf('https://') === 0)) {
+          allSlips.push(fallbackSlip);
         }
-        billsSheet.appendRow([b.id, String(b.date || ''), b.billNo, b.customerName, b.spot, b.type, b.rodsText, b.ordersText, b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, b.paymentMethod, b.cashReceived, b.change, slipLink, slipFormula]);
+        const slipLinkAll = allSlips.join('\\n');
+        const previewSlipObj = allSlips.length > 0 ? makeSlipFormula_(allSlips[allSlips.length - 1]) : { link: '', formula: '' };
+        billsSheet.appendRow([b.id, String(b.date || ''), b.billNo, b.customerName, b.spot, b.type, b.rodsText, b.ordersText, b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, b.paymentMethod, b.cashReceived, b.change, slipLinkAll, previewSlipObj.formula]);
         billsSheet.getRange(billsSheet.getLastRow(), 2).setNumberFormat('@');
+
+        const rounds = Array.isArray(b.paymentRounds) ? b.paymentRounds : [];
+        rounds.forEach(function(rd) {
+          const sp = makeSlipFormula_(rd.slipImageUrl || '');
+          slipSheet.appendRow([b.id, String(b.date || ''), b.billNo, b.customerName, rd.label || '', rd.paymentMethodLabel || '', Number(rd.amount) || 0, sp.link, sp.formula]);
+          slipSheet.getRange(slipSheet.getLastRow(), 2).setNumberFormat('@');
+          addedSlipRows = true;
+        });
       }
     });
     formatSheetAsTable_(billsSheet, billsHeaders, { headerBg: '#1e3a8a', weightCols: [9], currencyCols: [10, 11, 12, 13, 14, 16, 17], imageCol: 19, imageRowHeight: 90 });
+    if (addedSlipRows || slipSheet.getLastRow() > 1) {
+      formatSheetAsTable_(slipSheet, slipHeaders, { headerBg: '#0369a1', currencyCols: [7], imageCol: 9, imageRowHeight: 90 });
+    }
 
     // คำนวณยอดสรุปของวันที่ปิดบ่อใหม่จากข้อมูลทั้งหมดในชีท รายละเอียดบิล + บันทึกรายจ่าย (รองรับปิดบ่อซ้ำหลายรอบต่อวัน)
     let rBillCount = 0;
@@ -3059,9 +3239,20 @@ function doPost(e) {
         rTotalFishKg += fishKg;
         rTotalSales += grand;
         rTotalCost += cost;
-        if (pmStr.indexOf('โอน') >= 0 || pmStr.indexOf('qr') >= 0 || pmStr === 'transfer') rTransfer += grand;
-        else if (pmStr.indexOf('สด') >= 0 || pmStr === 'cash') rCash += grand;
-        else rOther += grand;
+        const cashM = pmStr.match(/เงินสด\\s*฿?([\\d,]+(?:\\.\\d+)?)/);
+        const trM = pmStr.match(/โอน[^,]*?\\s*฿?([\\d,]+(?:\\.\\d+)?)/);
+        const othM = pmStr.match(/อื่นๆ\\s*฿?([\\d,]+(?:\\.\\d+)?)/);
+        if (cashM || trM || othM) {
+          if (cashM) rCash += Number(cashM[1].replace(/,/g, '')) || 0;
+          if (trM) rTransfer += Number(trM[1].replace(/,/g, '')) || 0;
+          if (othM) rOther += Number(othM[1].replace(/,/g, '')) || 0;
+        } else if (pmStr.indexOf('โอน') >= 0 || pmStr.indexOf('qr') >= 0 || pmStr === 'transfer') {
+          rTransfer += grand;
+        } else if (pmStr.indexOf('สด') >= 0 || pmStr === 'cash') {
+          rCash += grand;
+        } else {
+          rOther += grand;
+        }
       });
     }
 
