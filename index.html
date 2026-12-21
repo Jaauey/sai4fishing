@@ -607,7 +607,7 @@
       </div>
       <div class="flex justify-end gap-2 pt-2">
         <button type="button" onclick="closeModal('modal-expense')" class="px-4 py-2 rounded-xl bg-slate-100 text-xs font-bold cursor-pointer">ยกเลิก</button>
-        <button type="button" onclick="saveExpense()" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer">บันทึกรายจ่าย</button>
+        <button id="exp-save-btn" type="button" onclick="saveExpense()" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer">บันทึกรายจ่าย</button>
       </div>
     </div>
   </div>
@@ -618,7 +618,7 @@
       <div class="flex items-start justify-between gap-2">
         <div>
           <h3 class="text-base font-extrabold text-slate-900">แก้ไขข้อมูลร้าน & เงื่อนไขปลาชั่งออก</h3>
-          <p id="set-app-version" class="mt-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-bold">เวอร์ชันเว็บ v2.4.0 • อัปเดต 22/12/2026</p>
+          <p id="set-app-version" class="mt-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-bold">เวอร์ชันเว็บ v2.4.1 • อัปเดต 22/12/2026</p>
         </div>
         <button type="button" onclick="closeModal('modal-settings')" class="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer leading-none">×</button>
       </div>
@@ -3550,36 +3550,43 @@ function doPost(e) {
     }
 
     if (action === 'expense') {
-      const exp = data.expense || {};
-      const expSheet = ss.getSheetByName('บันทึกรายจ่าย') || ss.insertSheet('บันทึกรายจ่าย');
-      const expHeaders = ['รหัสรายจ่าย', 'วันที่จ่าย', 'หมวดหมู่', 'รายการ/ร้านค้า', 'จำนวนเงิน', 'ช่องทางจ่าย', 'หมายเหตุ', 'ลิงก์ภาพบิล', 'ตัวอย่างภาพบิล'];
-      if (expSheet.getLastRow() === 0) expSheet.appendRow(expHeaders);
+      const lock = LockService.getScriptLock();
+      lock.waitLock(15000);
+      try {
+        const exp = data.expense || {};
+        const expSheet = ss.getSheetByName('บันทึกรายจ่าย') || ss.insertSheet('บันทึกรายจ่าย');
+        const expHeaders = ['รหัสรายจ่าย', 'วันที่จ่าย', 'หมวดหมู่', 'รายการ/ร้านค้า', 'จำนวนเงิน', 'ช่องทางจ่าย', 'หมายเหตุ', 'ลิงก์ภาพบิล', 'ตัวอย่างภาพบิล'];
+        if (expSheet.getLastRow() === 0) expSheet.appendRow(expHeaders);
 
-      const expId = String(exp.id || '').trim();
-      if (expId && expSheet.getLastRow() > 1) {
-        const rows = expSheet.getRange(2, 1, expSheet.getLastRow() - 1, 8).getValues();
-        const dup = rows.find(function(r) { return String(r[0] || '').trim() === expId; });
-        if (dup) {
-          const dupUrl = String(dup[7] || '');
-          const m = dupUrl.match(new RegExp('/d/([^/?#]+)'));
-          const dupImgUrl = m && m[1] ? 'https://drive.google.com/thumbnail?id=' + m[1] + '&sz=w600' : '';
-          return ContentService.createTextOutput(JSON.stringify({ ok: true, duplicate: true, fileUrl: dupUrl, imageUrl: dupImgUrl })).setMimeType(ContentService.MimeType.JSON);
+        const expId = String(exp.id || '').trim();
+        if (expId && expSheet.getLastRow() > 1) {
+          const rows = expSheet.getRange(2, 1, expSheet.getLastRow() - 1, 8).getValues();
+          const dup = rows.find(function(r) { return String(r[0] || '').trim() === expId; });
+          if (dup) {
+            const dupUrl = String(dup[7] || '');
+            const m = dupUrl.match(new RegExp('/d/([^/?#]+)'));
+            const dupImgUrl = m && m[1] ? 'https://drive.google.com/thumbnail?id=' + m[1] + '&sz=w600' : '';
+            return ContentService.createTextOutput(JSON.stringify({ ok: true, duplicate: true, fileUrl: dupUrl, imageUrl: dupImgUrl })).setMimeType(ContentService.MimeType.JSON);
+          }
         }
-      }
 
-      let fileUrl = '';
-      let imageUrl = '';
-      let imageFormula = '';
-      if (exp.imageBase64 && String(exp.imageBase64).indexOf('data:image/') === 0) {
-        const uploaded = uploadBase64Image_(exp.imageBase64, exp.imageMimeType || 'image/jpeg', (exp.date || 'bill') + '_' + (expId || Date.now()) + '.jpg', 'ใบเสร็จรายจ่าย_บ่อตกปลา');
-        fileUrl = uploaded.fileUrl;
-        imageUrl = uploaded.imageUrl;
-        imageFormula = '=IMAGE("' + imageUrl + '")';
+        let fileUrl = '';
+        let imageUrl = '';
+        let imageFormula = '';
+        if (exp.imageBase64 && String(exp.imageBase64).indexOf('data:image/') === 0) {
+          const uploaded = uploadBase64Image_(exp.imageBase64, exp.imageMimeType || 'image/jpeg', (exp.date || 'bill') + '_' + (expId || Date.now()) + '.jpg', 'ใบเสร็จรายจ่าย_บ่อตกปลา');
+          fileUrl = uploaded.fileUrl;
+          imageUrl = uploaded.imageUrl;
+          imageFormula = '=IMAGE("' + imageUrl + '")';
+        }
+        expSheet.appendRow([expId, String(exp.date || ''), exp.category || '', exp.title || '', exp.amount || 0, exp.paymentMethodLabel || '', exp.note || '', fileUrl, imageFormula]);
+        expSheet.getRange(expSheet.getLastRow(), 2).setNumberFormat('@');
+        formatSheetAsTable_(expSheet, expHeaders, { headerBg: '#9f1239', currencyCols: [5], imageCol: 9, imageRowHeight: 90 });
+        SpreadsheetApp.flush();
+        return ContentService.createTextOutput(JSON.stringify({ ok: true, fileUrl: fileUrl, imageUrl: imageUrl })).setMimeType(ContentService.MimeType.JSON);
+      } finally {
+        lock.releaseLock();
       }
-      expSheet.appendRow([expId, String(exp.date || ''), exp.category || '', exp.title || '', exp.amount || 0, exp.paymentMethodLabel || '', exp.note || '', fileUrl, imageFormula]);
-      expSheet.getRange(expSheet.getLastRow(), 2).setNumberFormat('@');
-      formatSheetAsTable_(expSheet, expHeaders, { headerBg: '#9f1239', currencyCols: [5], imageCol: 9, imageRowHeight: 90 });
-      return ContentService.createTextOutput(JSON.stringify({ ok: true, fileUrl: fileUrl, imageUrl: imageUrl })).setMimeType(ContentService.MimeType.JSON);
     }
 
     const s = data.summary || {};
@@ -3807,35 +3814,50 @@ function doPost(e) {
       document.getElementById('exp-image-preview-wrap').classList.add('hidden');
     }
 
+    let isSavingExpense = false;
+    let isSyncingAllExpenses = false;
+    const inFlightExpenseSyncIds = new Set();
+
     async function saveExpense() {
+      if (isSavingExpense) return;
       const title = (document.getElementById('exp-title').value || '').trim();
       const amount = Math.max(0, Number(document.getElementById('exp-amount').value) || 0);
       if (!title || amount <= 0) { showToast('กรอกรายการและจำนวนเงินให้ครบ', 'error'); return; }
-      const exp = {
-        id: 'exp-' + Date.now(),
-        date: document.getElementById('exp-date').value || getTodayDateStr(),
-        category: document.getElementById('exp-category').value,
-        title,
-        amount,
-        paymentMethod: document.getElementById('exp-payment-method').value,
-        note: (document.getElementById('exp-note').value || '').trim(),
-        imageDataUrl: expenseImageDraft?.dataUrl || '',
-        imageMimeType: expenseImageDraft?.mimeType || 'image/jpeg',
-        synced: false
-      };
-      appState.expenses.unshift(exp);
-      saveState();
-      closeModal('modal-expense');
-      renderHeaderAndKPIs();
-      renderExpenses();
-      if (appState.settings.webhookUrl) await syncExpenseToSheet(exp.id);
-      else showToast('บันทึกรายจ่ายแล้ว (ยังไม่ได้ตั้งค่าลิงก์ Google Sheet)');
+      isSavingExpense = true;
+      const btn = document.getElementById('exp-save-btn');
+      if (btn) { btn.disabled = true; btn.textContent = 'กำลังบันทึก...'; }
+      try {
+        const exp = {
+          id: 'exp-' + Date.now(),
+          date: document.getElementById('exp-date').value || getTodayDateStr(),
+          category: document.getElementById('exp-category').value,
+          title,
+          amount,
+          paymentMethod: document.getElementById('exp-payment-method').value,
+          note: (document.getElementById('exp-note').value || '').trim(),
+          imageDataUrl: expenseImageDraft?.dataUrl || '',
+          imageMimeType: expenseImageDraft?.mimeType || 'image/jpeg',
+          synced: false
+        };
+        appState.expenses.unshift(exp);
+        saveState();
+        closeModal('modal-expense');
+        renderHeaderAndKPIs();
+        renderExpenses();
+        if (appState.settings.webhookUrl) await syncExpenseToSheet(exp.id);
+        else showToast('บันทึกรายจ่ายแล้ว (ยังไม่ได้ตั้งค่าลิงก์ Google Sheet)');
+      } finally {
+        isSavingExpense = false;
+        if (btn) { btn.disabled = false; btn.textContent = 'บันทึกรายจ่าย'; }
+      }
     }
 
     async function syncExpenseToSheet(expId) {
       const url = appState.settings.webhookUrl;
       const exp = (appState.expenses || []).find((e) => e.id === expId);
       if (!url || !exp) return false;
+      if (inFlightExpenseSyncIds.has(expId)) return false;
+      inFlightExpenseSyncIds.add(expId);
       try {
         const res = await fetch(url, {
           method: 'POST',
@@ -3872,24 +3894,32 @@ function doPost(e) {
         console.error(e);
         showToast('ซิงก์รายจ่ายไม่สำเร็จ: ' + e.message, 'error');
         return false;
+      } finally {
+        inFlightExpenseSyncIds.delete(expId);
       }
     }
 
     async function syncAllPendingExpenses() {
+      if (isSyncingAllExpenses) return;
       if (!appState.settings.webhookUrl) {
         showToast('กรุณาตั้งค่าลิงก์ Google Apps Script ก่อน', 'error');
         return;
       }
-      const pending = (appState.expenses || []).filter((e) => !e.synced);
+      const pending = (appState.expenses || []).filter((e) => !e.synced && !inFlightExpenseSyncIds.has(e.id));
       if (pending.length === 0) {
         showToast('ไม่มีรายการรายจ่ายที่รอซิงก์');
         return;
       }
-      let okCount = 0;
-      for (const e of pending) {
-        if (await syncExpenseToSheet(e.id)) okCount++;
+      isSyncingAllExpenses = true;
+      try {
+        let okCount = 0;
+        for (const e of pending) {
+          if (await syncExpenseToSheet(e.id)) okCount++;
+        }
+        showToast(`ซิงก์สำเร็จ ${okCount}/${pending.length} รายการ`, okCount === pending.length ? 'success' : 'error');
+      } finally {
+        isSyncingAllExpenses = false;
       }
-      showToast(`ซิงก์สำเร็จ ${okCount}/${pending.length} รายการ`, okCount === pending.length ? 'success' : 'error');
     }
 
     function getFilteredExpenses() {
@@ -4399,7 +4429,7 @@ function doPost(e) {
       }
     }
 
-    const APP_VERSION = 'v2.4.0';
+    const APP_VERSION = 'v2.4.1';
     const APP_UPDATED_AT = '22/12/2026';
 
     function openSettingsModal() {
