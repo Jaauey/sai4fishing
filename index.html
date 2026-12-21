@@ -641,6 +641,8 @@
         <input id="set-webhook-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-sm" />
         <button type="button" id="set-webhook-test-btn" onclick="testSettingsWebhook()" class="w-full min-h-[42px] px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold cursor-pointer transition">🔌 ทดสอบการเชื่อมต่อ Google Apps Script</button>
         <div id="set-webhook-status" class="hidden rounded-xl p-2.5 text-xs font-bold"></div>
+        <button type="button" onclick="copyShareableAppLink()" class="w-full min-h-[42px] px-4 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-sm font-bold cursor-pointer transition">🔗 คัดลอกลิงก์เปิดบนเครื่องอื่น (พกการตั้งค่า & บิล)</button>
+        <p class="text-[11px] text-slate-500 leading-relaxed">ส่งลิงก์นี้เข้า LINE ให้เครื่องอื่นกดเปิดครั้งเดียว เครื่องนั้นจะผูก Google Apps Script และดึงยอดบิลที่เปิดอยู่อัตโนมัติทันที</p>
       </div>
       <div class="flex justify-end gap-2 pt-2">
         <button type="button" onclick="closeModal('modal-settings')" class="min-h-[42px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-sm font-bold cursor-pointer">ยกเลิก</button>
@@ -3621,6 +3623,50 @@ function doPost(e) {
       }
     }
 
+    function copyShareableAppLink() {
+      const url = (document.getElementById('set-webhook-url')?.value || appState?.settings?.webhookUrl || '').trim();
+      if (!url) {
+        setSettingsWebhookStatus('กรุณากรอกลิงก์ Google Apps Script ก่อนสร้างลิงก์แชร์', true);
+        return;
+      }
+      const PUBLIC_APP_URL = 'https://jaauey.github.io/sai4fishing/';
+      const base = (window.location.origin && window.location.origin.includes('github.io')) ? `${window.location.origin}${window.location.pathname}` : PUBLIC_APP_URL;
+      const shareUrl = `${base}?api=${encodeURIComponent(url)}`;
+      const onDone = () => {
+        setSettingsWebhookStatus('คัดลอกลิงก์สำหรับเปิดบนเครื่องอื่นแล้ว! ส่งเข้า LINE ให้เครื่องอื่นกดเปิดได้เลย');
+        showToast('คัดลอกลิงก์เปิดบนเครื่องอื่นเรียบร้อย');
+      };
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(shareUrl).then(onDone).catch(() => {
+          fallbackCopyText(shareUrl);
+          onDone();
+        });
+      } else {
+        fallbackCopyText(shareUrl);
+        onDone();
+      }
+    }
+
+    function fallbackCopyText(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (_) {}
+      if (ta.parentNode) ta.parentNode.removeChild(ta);
+    }
+
+    function getWebhookUrlFromQuery() {
+      try {
+        const params = new URLSearchParams(window.location.search || '');
+        return (params.get('api') || params.get('webhook') || '').trim();
+      } catch (_) {
+        return '';
+      }
+    }
+
     function openSettingsModal() {
       document.getElementById('set-pond-name').value = appState.settings.pondName || '';
       document.getElementById('set-fish-price').value = String(appState.settings.fishPricePerKg ?? 70);
@@ -3697,6 +3743,11 @@ function doPost(e) {
 
     function initApp() {
       appState = loadState();
+      const queryWebhook = getWebhookUrlFromQuery();
+      if (queryWebhook && queryWebhook !== appState.settings.webhookUrl) {
+        appState.settings.webhookUrl = queryWebhook;
+        saveState(true); // เก็บ URL ลงเครื่องนี้ก่อนโดยยังไม่เขียนทับไฟล์บน Drive
+      }
       renderHeaderAndKPIs();
       setBillFilter('all');
       switchTab('bills');
@@ -3707,6 +3758,11 @@ function doPost(e) {
       } else {
         updateDriveSyncStatus('Drive: ยังไม่ได้เชื่อม', 'muted');
       }
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && appState?.settings?.webhookUrl && !isDriveSyncing) {
+          loadStateFromDrive(false);
+        }
+      });
     }
 
     window.addEventListener('DOMContentLoaded', initApp);
