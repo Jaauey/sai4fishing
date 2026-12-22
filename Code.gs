@@ -198,6 +198,9 @@ function doPost(e) {
   try {
     const data = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     const action = data.action || 'close_pond';
+    if (action !== 'close_pond' && action !== 'save_state' && action !== 'load_state' && action !== 'upload_image' && action !== 'daily_kpi' && action !== 'sync_stock' && action !== 'load_stock' && action !== 'load_history' && action !== 'expense') {
+      return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'ไม่รองรับคำสั่ง: ' + action })).setMimeType(ContentService.MimeType.JSON);
+    }
     if (action === 'ping') {
       return ContentService.createTextOutput(JSON.stringify({ ok: true, message: 'pong' })).setMimeType(ContentService.MimeType.JSON);
     }
@@ -410,7 +413,7 @@ function doPost(e) {
               opening,
               purchased,
               sold > 0 ? sold : '',
-              '=IF(AND(C' + r + '="",D' + r + '="",E' + r + '=""),"",N(C' + r + ')+N(D' + r + ')-N(E' + r + '))',
+              '=IF(AND(C' + r + '="",D' + r + '="",E' + r + '=""),0,MAX(0,N(C' + r + ')+N(D' + r + ')-N(E' + r + ')))',
               cost > 0 ? cost : '',
               price > 0 ? price : '',
               '=IF(N(G' + r + ')>0,N(H' + r + ')-N(G' + r + '),"")',
