@@ -567,46 +567,88 @@ function doPost(e) {
       if (!stockSheet || stockSheet.getLastRow() < 2) {
         return ContentService.createTextOutput(JSON.stringify({ ok: true, items: [], dates: [], targetDate: targetDate, format: 'flat15', fetchedAt: new Date().toISOString() })).setMimeType(ContentService.MimeType.JSON);
       }
-      const firstHeader = String(stockSheet.getRange(1, 1).getValue() || '').trim();
+      const parseNum_ = function(v) {
+        if (v === '' || v === null || v === undefined) return '';
+        if (typeof v === 'number') return isNaN(v) ? '' : v;
+        const cleaned = String(v).replace(/[฿,\s]/g, '');
+        if (!cleaned) return '';
+        const n = Number(cleaned);
+        return isNaN(n) ? '' : n;
+      };
+      const lastCol = Math.max(13, stockSheet.getLastColumn());
+      const headers = stockSheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function(h) { return String(h || '').trim(); });
+      const firstHeader = headers[0] || '';
       if (firstHeader === 'วันที่') {
+        const idxOf = function(names) {
+          for (let i = 0; i < names.length; i++) {
+            const p = headers.indexOf(names[i]);
+            if (p !== -1) return p;
+          }
+          return -1;
+        };
+        const cDate = idxOf(['วันที่']);
+        const cCat = idxOf(['หมวดหมู่']);
+        const cName = idxOf(['รายการสินค้า']);
+        const cUnit = idxOf(['หน่วย']);
+        const cOpen = idxOf(['ยอดยกมา']);
+        const cPur = idxOf(['ยอดสั่งซื้อ']);
+        const cSold = idxOf(['ยอดขาย']);
+        const cRem = idxOf(['ยอดคงเหลือ']);
+        const cStatus = idxOf(['สถานะสต๊อก']);
+        const cCost = idxOf(['ราคาทุน/หน่วย', 'ราคาทุนต่อหน่วย']);
+        const cPrice = idxOf(['ราคาขาย/หน่วย', 'ราคาขายต่อหน่วย']);
+        const cUnitProfit = idxOf(['กำไร/หน่วย', 'กำไรต่อหน่วย']);
+        const cSalesVal = idxOf(['มูลค่ายอดขาย']);
+        const cCostVal = idxOf(['มูลค่าต้นทุน']);
+        const cProfitVal = idxOf(['มูลค่ากำไร']);
+        const formatName = cCat !== -1 ? 'flat15' : 'flat13';
+
         const lastRow = stockSheet.getLastRow();
-        const colCount = Math.max(15, stockSheet.getLastColumn());
-        const vals = stockSheet.getRange(2, 1, lastRow - 1, colCount).getValues();
+        const vals = stockSheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
         const dateSet = {};
         const items = [];
         vals.forEach(function(r) {
-          const rowDate = normalizeDateKey_(r[0]);
-          const name = String(r[2] || '').trim();
-          if (!name || name === 'รวมทั้งหมด') return;
+          const rowDate = cDate !== -1 ? normalizeDateKey_(r[cDate]) : '';
+          const name = cName !== -1 ? String(r[cName] || '').trim() : '';
+          if (!name || name === 'รวมทั้งหมด' || name.indexOf('สรุปรวม') === 0) return;
           if (rowDate) dateSet[rowDate] = true;
           if (targetDate && rowDate !== targetDate) return;
-          const opening = r[4] === '' ? 0 : (Number(r[4]) || 0);
-          const purchased = r[5] === '' ? 0 : (Number(r[5]) || 0);
-          const sold = r[6] === '' ? 0 : (Number(r[6]) || 0);
-          const remainRaw = r[7] === '' ? Math.max(0, opening + purchased - sold) : (Number(r[7]) || 0);
-          const remain = Math.max(0, remainRaw);
-          const cost = r[9] === '' ? 0 : (Number(r[9]) || 0);
-          const price = r[10] === '' ? 0 : (Number(r[10]) || 0);
+          const openRaw = cOpen !== -1 ? parseNum_(r[cOpen]) : '';
+          const purRaw = cPur !== -1 ? parseNum_(r[cPur]) : '';
+          const soldRaw = cSold !== -1 ? parseNum_(r[cSold]) : '';
+          const opening = openRaw === '' ? 0 : openRaw;
+          const purchased = purRaw === '' ? 0 : purRaw;
+          const sold = soldRaw === '' ? 0 : soldRaw;
+          const remRaw = cRem !== -1 ? parseNum_(r[cRem]) : '';
+          const remain = Math.max(0, remRaw === '' ? (opening + purchased - sold) : remRaw);
+          const costRaw = cCost !== -1 ? parseNum_(r[cCost]) : '';
+          const priceRaw = cPrice !== -1 ? parseNum_(r[cPrice]) : '';
+          const cost = costRaw === '' ? 0 : costRaw;
+          const price = priceRaw === '' ? 0 : priceRaw;
+          const upRaw = cUnitProfit !== -1 ? parseNum_(r[cUnitProfit]) : '';
+          const svRaw = cSalesVal !== -1 ? parseNum_(r[cSalesVal]) : '';
+          const cvRaw = cCostVal !== -1 ? parseNum_(r[cCostVal]) : '';
+          const pvRaw = cProfitVal !== -1 ? parseNum_(r[cProfitVal]) : '';
           items.push({
             date: rowDate,
-            category: String(r[1] || '').trim(),
+            category: cCat !== -1 ? String(r[cCat] || '').trim() : '',
             name: name,
-            unit: String(r[3] || '').trim(),
+            unit: cUnit !== -1 ? String(r[cUnit] || '').trim() : '',
             openingStock: opening,
             purchasedStock: purchased,
             soldQty: sold,
             remainingStock: remain,
-            status: String(r[8] || '').trim() || (remain <= 0 ? 'สินค้าหมด' : (remain <= 5 ? 'ใกล้หมด' : 'พร้อมขาย')),
+            status: (cStatus !== -1 ? String(r[cStatus] || '').trim() : '') || (remain <= 0 ? 'สินค้าหมด' : (remain <= 5 ? 'ใกล้หมด' : 'พร้อมขาย')),
             cost: cost,
             price: price,
-            unitProfit: r[11] === '' ? (cost > 0 ? price - cost : null) : (Number(r[11]) || 0),
-            salesVal: r[12] === '' ? (sold * price) : (Number(r[12]) || 0),
-            costVal: r[13] === '' ? (cost > 0 ? sold * cost : 0) : (Number(r[13]) || 0),
-            profitVal: r[14] === '' ? (cost > 0 ? (sold * price) - (sold * cost) : null) : (Number(r[14]) || 0)
+            unitProfit: upRaw === '' ? (cost > 0 ? price - cost : null) : upRaw,
+            salesVal: svRaw === '' ? (sold * price) : svRaw,
+            costVal: cvRaw === '' ? (cost > 0 ? sold * cost : 0) : cvRaw,
+            profitVal: pvRaw === '' ? (cost > 0 ? (sold * price) - (sold * cost) : null) : pvRaw
           });
         });
         const dates = Object.keys(dateSet).sort().reverse();
-        return ContentService.createTextOutput(JSON.stringify({ ok: true, items: items, dates: dates, targetDate: targetDate, format: 'flat15', fetchedAt: new Date().toISOString() })).setMimeType(ContentService.MimeType.JSON);
+        return ContentService.createTextOutput(JSON.stringify({ ok: true, items: items, dates: dates, targetDate: targetDate, format: formatName, fetchedAt: new Date().toISOString() })).setMimeType(ContentService.MimeType.JSON);
       }
       if (stockSheet.getLastRow() < 5) {
         return ContentService.createTextOutput(JSON.stringify({ ok: true, items: [], dates: [], targetDate: targetDate, format: 'legacy12', fetchedAt: new Date().toISOString() })).setMimeType(ContentService.MimeType.JSON);
@@ -616,13 +658,19 @@ function doPost(e) {
       const items = [];
       vals.forEach(function(r) {
         const name = String(r[0] || '').trim();
-        if (!name || name === 'รวมทั้งหมด') return;
-        const opening = r[2] === '' ? 0 : (Number(r[2]) || 0);
-        const purchased = r[3] === '' ? 0 : (Number(r[3]) || 0);
-        const sold = Number(r[4]) || 0;
-        const remain = r[5] === '' ? Math.max(0, opening + purchased - sold) : Math.max(0, Number(r[5]) || 0);
-        const cost = Number(r[6]) || 0;
-        const price = Number(r[7]) || 0;
+        if (!name || name === 'รวมทั้งหมด' || name.indexOf('สรุปรวม') === 0) return;
+        const openRaw = parseNum_(r[2]);
+        const purRaw = parseNum_(r[3]);
+        const soldRaw = parseNum_(r[4]);
+        const opening = openRaw === '' ? 0 : openRaw;
+        const purchased = purRaw === '' ? 0 : purRaw;
+        const sold = soldRaw === '' ? 0 : soldRaw;
+        const remRaw = parseNum_(r[5]);
+        const remain = Math.max(0, remRaw === '' ? (opening + purchased - sold) : remRaw);
+        const costRaw = parseNum_(r[6]);
+        const priceRaw = parseNum_(r[7]);
+        const cost = costRaw === '' ? 0 : costRaw;
+        const price = priceRaw === '' ? 0 : priceRaw;
         items.push({
           date: '',
           category: '',
