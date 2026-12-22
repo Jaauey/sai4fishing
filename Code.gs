@@ -562,9 +562,54 @@ function doPost(e) {
     }
 
     if (action === 'load_stock') {
+      const targetDate = normalizeDateKey_(data.date || '');
       const stockSheet = ss.getSheetByName('สต๊อกสินค้า');
-      if (!stockSheet || stockSheet.getLastRow() < 5) {
-        return ContentService.createTextOutput(JSON.stringify({ ok: true, items: [] })).setMimeType(ContentService.MimeType.JSON);
+      if (!stockSheet || stockSheet.getLastRow() < 2) {
+        return ContentService.createTextOutput(JSON.stringify({ ok: true, items: [], dates: [], targetDate: targetDate, format: 'flat15', fetchedAt: new Date().toISOString() })).setMimeType(ContentService.MimeType.JSON);
+      }
+      const firstHeader = String(stockSheet.getRange(1, 1).getValue() || '').trim();
+      if (firstHeader === 'วันที่') {
+        const lastRow = stockSheet.getLastRow();
+        const colCount = Math.max(15, stockSheet.getLastColumn());
+        const vals = stockSheet.getRange(2, 1, lastRow - 1, colCount).getValues();
+        const dateSet = {};
+        const items = [];
+        vals.forEach(function(r) {
+          const rowDate = normalizeDateKey_(r[0]);
+          const name = String(r[2] || '').trim();
+          if (!name || name === 'รวมทั้งหมด') return;
+          if (rowDate) dateSet[rowDate] = true;
+          if (targetDate && rowDate !== targetDate) return;
+          const opening = r[4] === '' ? 0 : (Number(r[4]) || 0);
+          const purchased = r[5] === '' ? 0 : (Number(r[5]) || 0);
+          const sold = r[6] === '' ? 0 : (Number(r[6]) || 0);
+          const remainRaw = r[7] === '' ? Math.max(0, opening + purchased - sold) : (Number(r[7]) || 0);
+          const remain = Math.max(0, remainRaw);
+          const cost = r[9] === '' ? 0 : (Number(r[9]) || 0);
+          const price = r[10] === '' ? 0 : (Number(r[10]) || 0);
+          items.push({
+            date: rowDate,
+            category: String(r[1] || '').trim(),
+            name: name,
+            unit: String(r[3] || '').trim(),
+            openingStock: opening,
+            purchasedStock: purchased,
+            soldQty: sold,
+            remainingStock: remain,
+            status: String(r[8] || '').trim() || (remain <= 0 ? 'สินค้าหมด' : (remain <= 5 ? 'ใกล้หมด' : 'พร้อมขาย')),
+            cost: cost,
+            price: price,
+            unitProfit: r[11] === '' ? (cost > 0 ? price - cost : null) : (Number(r[11]) || 0),
+            salesVal: r[12] === '' ? (sold * price) : (Number(r[12]) || 0),
+            costVal: r[13] === '' ? (cost > 0 ? sold * cost : 0) : (Number(r[13]) || 0),
+            profitVal: r[14] === '' ? (cost > 0 ? (sold * price) - (sold * cost) : null) : (Number(r[14]) || 0)
+          });
+        });
+        const dates = Object.keys(dateSet).sort().reverse();
+        return ContentService.createTextOutput(JSON.stringify({ ok: true, items: items, dates: dates, targetDate: targetDate, format: 'flat15', fetchedAt: new Date().toISOString() })).setMimeType(ContentService.MimeType.JSON);
+      }
+      if (stockSheet.getLastRow() < 5) {
+        return ContentService.createTextOutput(JSON.stringify({ ok: true, items: [], dates: [], targetDate: targetDate, format: 'legacy12', fetchedAt: new Date().toISOString() })).setMimeType(ContentService.MimeType.JSON);
       }
       const numRows = stockSheet.getLastRow() - 4;
       const vals = stockSheet.getRange(5, 1, numRows, 12).getValues();
@@ -572,18 +617,31 @@ function doPost(e) {
       vals.forEach(function(r) {
         const name = String(r[0] || '').trim();
         if (!name || name === 'รวมทั้งหมด') return;
+        const opening = r[2] === '' ? 0 : (Number(r[2]) || 0);
+        const purchased = r[3] === '' ? 0 : (Number(r[3]) || 0);
+        const sold = Number(r[4]) || 0;
+        const remain = r[5] === '' ? Math.max(0, opening + purchased - sold) : Math.max(0, Number(r[5]) || 0);
+        const cost = Number(r[6]) || 0;
+        const price = Number(r[7]) || 0;
         items.push({
+          date: '',
+          category: '',
           name: name,
           unit: String(r[1] || '').trim(),
-          openingStock: r[2] === '' ? '' : (Number(r[2]) || 0),
-          purchasedStock: r[3] === '' ? '' : (Number(r[3]) || 0),
-          soldQty: Number(r[4]) || 0,
-          remainingStock: r[5] === '' ? '' : (Number(r[5]) || 0),
-          cost: Number(r[6]) || 0,
-          price: Number(r[7]) || 0
+          openingStock: opening,
+          purchasedStock: purchased,
+          soldQty: sold,
+          remainingStock: remain,
+          status: remain <= 0 ? 'สินค้าหมด' : (remain <= 5 ? 'ใกล้หมด' : 'พร้อมขาย'),
+          cost: cost,
+          price: price,
+          unitProfit: cost > 0 ? price - cost : null,
+          salesVal: sold * price,
+          costVal: cost > 0 ? sold * cost : 0,
+          profitVal: cost > 0 ? (sold * price) - (sold * cost) : null
         });
       });
-      return ContentService.createTextOutput(JSON.stringify({ ok: true, items: items, fetchedAt: new Date().toISOString() })).setMimeType(ContentService.MimeType.JSON);
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, items: items, dates: [], targetDate: targetDate, format: 'legacy12', fetchedAt: new Date().toISOString() })).setMimeType(ContentService.MimeType.JSON);
     }
 
     if (action === 'load_history') {
