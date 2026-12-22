@@ -272,6 +272,74 @@ function doPost(e) {
     }
     const ss = SpreadsheetApp.getActiveSpreadsheet();
 
+    if (action === 'daily_kpi') {
+      const round2_ = function(n) { return Math.round((Number(n) || 0) * 100) / 100; };
+      const targetDate = normalizeDateKey_(data.date || '') || Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd');
+      const billsSheet = ss.getSheetByName('รายละเอียดบิล');
+      const expSheetRef = ss.getSheetByName('บันทึกรายจ่าย');
+      let totalSales = 0;
+      let totalCost = 0;
+      let billCount = 0;
+      const billIds = [];
+      const seenBillIds = {};
+
+      if (billsSheet && billsSheet.getLastRow() > 1) {
+        const bRows = billsSheet.getRange(2, 1, billsSheet.getLastRow() - 1, 13).getValues();
+        bRows.forEach(function(r) {
+          if (normalizeDateKey_(r[1]) !== targetDate) return;
+          const bId = String(r[0] || '').trim();
+          if (bId && seenBillIds[bId]) return;
+          if (bId) {
+            seenBillIds[bId] = true;
+            billIds.push(bId);
+          }
+          billCount += 1;
+          totalSales += Number(r[11]) || 0;
+          totalCost += Number(r[12]) || 0;
+        });
+      }
+
+      let totalExpenses = 0;
+      let expenseCount = 0;
+      const expenseIds = [];
+      const seenExpIds = {};
+
+      if (expSheetRef && expSheetRef.getLastRow() > 1) {
+        const eRows = expSheetRef.getRange(2, 1, expSheetRef.getLastRow() - 1, 5).getValues();
+        eRows.forEach(function(er) {
+          if (normalizeDateKey_(er[1]) !== targetDate) return;
+          const eId = String(er[0] || '').trim();
+          if (eId && seenExpIds[eId]) return;
+          if (eId) {
+            seenExpIds[eId] = true;
+            expenseIds.push(eId);
+          }
+          expenseCount += 1;
+          totalExpenses += Number(er[4]) || 0;
+        });
+      }
+
+      totalSales = round2_(totalSales);
+      totalCost = round2_(totalCost);
+      totalExpenses = round2_(totalExpenses);
+      const netCash = round2_(totalSales - totalExpenses);
+      const netProfit = round2_(totalSales - totalCost - totalExpenses);
+      return ContentService.createTextOutput(JSON.stringify({
+        ok: true,
+        date: targetDate,
+        billCount: billCount,
+        totalSales: totalSales,
+        totalCost: totalCost,
+        expenseCount: expenseCount,
+        totalExpenses: totalExpenses,
+        netCash: netCash,
+        netProfit: netProfit,
+        billIds: billIds,
+        expenseIds: expenseIds,
+        fetchedAt: new Date().toISOString()
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+
     if (action === 'load_history') {
       const targetDate = normalizeDateKey_(data.date || '');
       const billsSheet = ss.getSheetByName('รายละเอียดบิล');
