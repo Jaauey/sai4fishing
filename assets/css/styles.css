@@ -1,0 +1,21 @@
+body { font-family: 'Noto Sans Thai', 'Inter', sans-serif; }
+.tabular-nums { font-variant-numeric: tabular-nums; }
+.modal-backdrop { background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(3px); }
+@media print {
+  .no-print { display: none !important; }
+  body { background: #fff !important; }
+  body.printing-receipt > main,
+  body.printing-receipt > header,
+  body.printing-receipt > section { display: none !important; }
+  body.printing-receipt #modal-paid-bill-detail {
+    position: static !important;
+    background: #fff !important;
+    backdrop-filter: none !important;
+    padding: 0 !important;
+  }
+  body.printing-receipt #modal-paid-bill-detail > div {
+    box-shadow: none !important;
+    max-height: none !important;
+    border: 1px dashed #94a3b8 !important;
+  }
+}

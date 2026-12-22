@@ -1,0 +1,522 @@
+function doGet() {
+  return HtmlService.createHtmlOutputFromFile('index')
+    .setTitle('บ่อตกปลาสาย 4 ฟิชชิ่ง - ระบบจัดการบ่อ (POS)')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+function normalizeDateKey_(val) {
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    return Utilities.formatDate(val, Session.getScriptTimeZone() || 'Asia/Bangkok', 'yyyy-MM-dd');
+  }
+  return String(val || '').trim();
+}
+
+function toDriveThumbnailUrl_(raw) {
+  const s = String(raw || '').trim();
+  if (!s || s.indexOf('data:image/') === 0) return '';
+  if (s.indexOf('http://') !== 0 && s.indexOf('https://') !== 0) return '';
+  const m = s.match(new RegExp('/d/([^/?#]+)'));
+  const m2 = s.match(new RegExp('[?&]id=([^&#]+)'));
+  const id = (m && m[1]) ? m[1] : ((m2 && m2[1]) ? m2[1] : '');
+  return id ? ('https://drive.google.com/thumbnail?id=' + id + '&sz=w600') : s;
+}
+
+function stripBase64Deep_(val) {
+  if (typeof val === 'string') {
+    return val.indexOf('data:image/') === 0 ? '' : val;
+  }
+  if (Array.isArray(val)) return val.map(stripBase64Deep_);
+  if (val && typeof val === 'object') {
+    const out = {};
+    Object.keys(val).forEach(function(k) {
+      out[k] = stripBase64Deep_(val[k]);
+    });
+    return out;
+  }
+  return val;
+}
+
+function recalcDailySummary_(ss, dateVal) {
+  const dKey = normalizeDateKey_(dateVal || '');
+  if (!dKey) return null;
+  const round2_ = function(n) { return Math.round((Number(n) || 0) * 100) / 100; };
+  const summarySheet = ss.getSheetByName('สรุปยอดขายรายวัน') || ss.insertSheet('สรุปยอดขายรายวัน');
+  const summaryHeaders = ['วันที่', 'จำนวนบิล', 'คันเบ็ดรวม', 'ปลาชั่งออก(กก.)', 'เงินสด', 'โอนเงิน/QR', 'อื่นๆ', 'รายรับรวม', 'ต้นทุนสินค้า', 'กำไรขั้นต้น(หักต้นทุน)', 'รายจ่ายรวม', 'กำไรสุทธิ'];
+  if (summarySheet.getLastRow() === 0) summarySheet.appendRow(summaryHeaders);
+
+  const billsSheet = ss.getSheetByName('รายละเอียดบิล');
+  let rBillCount = 0;
+  let rTotalRods = 0;
+  let rTotalFishKg = 0;
+  let rCash = 0;
+  let rTransfer = 0;
+  let rOther = 0;
+  let rTotalSales = 0;
+  let rTotalCost = 0;
+  const seenBillIds = {};
+
+  if (billsSheet && billsSheet.getLastRow() > 1) {
+    const allBillRows = billsSheet.getRange(2, 1, billsSheet.getLastRow() - 1, 17).getValues();
+    allBillRows.forEach(function(r) {
+      if (normalizeDateKey_(r[1]) !== dKey) return;
+      const bId = String(r[0] || '').trim();
+      if (bId && seenBillIds[bId]) return;
+      if (bId) seenBillIds[bId] = true;
+      rBillCount += 1;
+      const rodsStr = String(r[6] || '');
+      const rodMatches = rodsStr.match(/[x×]\s*(\d+)/g) || [];
+      rodMatches.forEach(function(tok) {
+        const n = Number(tok.replace(/[^0-9]/g, '')) || 0;
+        rTotalRods += n;
+      });
+      const fishKg = Number(r[8]) || 0;
+      const grand = Number(r[11]) || 0;
+      const cost = Number(r[12]) || 0;
+      const pmStr = String(r[14] || '').toLowerCase();
+      rTotalFishKg += fishKg;
+      rTotalSales += grand;
+      rTotalCost += cost;
+      const cashM = pmStr.match(/เงินสด\s*฿?([\d,]+(?:\.\d+)?)/);
+      const trM = pmStr.match(/โอน[^,]*?\s*฿?([\d,]+(?:\.\d+)?)/);
+      const othM = pmStr.match(/อื่นๆ\s*฿?([\d,]+(?:\.\d+)?)/);
+      if (cashM || trM || othM) {
+        if (cashM) rCash += Number(cashM[1].replace(/,/g, '')) || 0;
+        if (trM) rTransfer += Number(trM[1].replace(/,/g, '')) || 0;
+        if (othM) rOther += Number(othM[1].replace(/,/g, '')) || 0;
+      } else if (pmStr.indexOf('โอน') >= 0 || pmStr.indexOf('qr') >= 0 || pmStr === 'transfer') {
+        rTransfer += grand;
+      } else if (pmStr.indexOf('สด') >= 0 || pmStr === 'cash') {
+        rCash += grand;
+      } else {
+        rOther += grand;
+      }
+    });
+  }
+
+  let rExpenses = 0;
+  const seenExpIds = {};
+  const expSheetRef = ss.getSheetByName('บันทึกรายจ่าย');
+  if (expSheetRef && expSheetRef.getLastRow() > 1) {
+    const allExpRows = expSheetRef.getRange(2, 1, expSheetRef.getLastRow() - 1, 5).getValues();
+    allExpRows.forEach(function(er) {
+      if (normalizeDateKey_(er[1]) !== dKey) return;
+      const eId = String(er[0] || '').trim();
+      if (eId && seenExpIds[eId]) return;
+      if (eId) seenExpIds[eId] = true;
+      rExpenses += Number(er[4]) || 0;
+    });
+  }
+
+  rTotalFishKg = round2_(rTotalFishKg);
+  rCash = round2_(rCash);
+  rTransfer = round2_(rTransfer);
+  rOther = round2_(rOther);
+  rTotalSales = round2_(rTotalSales);
+  rTotalCost = round2_(rTotalCost);
+  const rGrossProfit = round2_(rTotalSales - rTotalCost);
+  rExpenses = round2_(rExpenses);
+  const rNetProfit = round2_(rGrossProfit - rExpenses);
+
+  const existingDates = summarySheet.getLastRow() > 1
+    ? summarySheet.getRange(2, 1, summarySheet.getLastRow() - 1, 1).getValues().flat().map(normalizeDateKey_)
+    : [];
+  const matchIdx = existingDates.findIndex(function(d) { return d === dKey; });
+  const summaryRow = [dKey, rBillCount, rTotalRods, rTotalFishKg, rCash, rTransfer, rOther, rTotalSales, rTotalCost, rGrossProfit, rExpenses, rNetProfit];
+  if (matchIdx >= 0) {
+    summarySheet.getRange(matchIdx + 2, 1).setNumberFormat('@');
+    summarySheet.getRange(matchIdx + 2, 1, 1, summaryRow.length).setValues([summaryRow]);
+  } else {
+    summarySheet.appendRow(summaryRow);
+    summarySheet.getRange(summarySheet.getLastRow(), 1).setNumberFormat('@');
+  }
+  formatSheetAsTable_(summarySheet, summaryHeaders, { headerBg: '#14532d', weightCols: [4], currencyCols: [5, 6, 7, 8, 9, 10, 11, 12] });
+  return { date: dKey, billCount: rBillCount, totalRods: rTotalRods, totalFishKg: rTotalFishKg, cash: rCash, transfer: rTransfer, other: rOther, totalSales: rTotalSales, totalCost: rTotalCost, grossProfit: rGrossProfit, totalExpenses: rExpenses, netProfit: rNetProfit };
+}
+
+function formatSheetAsTable_(sheet, headers, opts) {
+  const numCols = headers.length;
+  const options = opts || {};
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(headers);
+  } else {
+    sheet.getRange(1, 1, 1, numCols).setValues([headers]);
+  }
+  const headerRange = sheet.getRange(1, 1, 1, numCols);
+  headerRange
+    .setBackground(options.headerBg || '#14532d')
+    .setFontColor('#ffffff')
+    .setFontWeight('bold')
+    .setHorizontalAlignment('center')
+    .setVerticalAlignment('middle');
+  sheet.setRowHeight(1, 34);
+  sheet.setFrozenRows(1);
+
+  const lastRow = sheet.getLastRow();
+  if (lastRow >= 2) {
+    const bodyRange = sheet.getRange(2, 1, lastRow - 1, numCols);
+    bodyRange.setVerticalAlignment('middle');
+    const bgColors = [];
+    for (let r = 0; r < lastRow - 1; r++) {
+      const rowBg = r % 2 === 0 ? '#ffffff' : '#f8fafc';
+      bgColors.push(new Array(numCols).fill(rowBg));
+    }
+    bodyRange.setBackgrounds(bgColors);
+    sheet.getRange(1, 1, lastRow, numCols).setBorder(
+      true, true, true, true, true, true,
+      '#cbd5e1', SpreadsheetApp.BorderStyle.SOLID
+    );
+    if (options.currencyCols && options.currencyCols.length) {
+      options.currencyCols.forEach(function(col) {
+        sheet.getRange(2, col, lastRow - 1, 1).setNumberFormat('#,##0.00');
+      });
+    }
+    if (options.weightCols && options.weightCols.length) {
+      options.weightCols.forEach(function(col) {
+        sheet.getRange(2, col, lastRow - 1, 1).setNumberFormat('#,##0.00');
+      });
+    }
+    if (options.imageRowHeight && options.imageCol) {
+      for (let r = 2; r <= lastRow; r++) {
+        const val = sheet.getRange(r, options.imageCol).getValue();
+        if (val) sheet.setRowHeight(r, options.imageRowHeight);
+      }
+    }
+  }
+  try {
+    if (sheet.getFilter()) sheet.getFilter().remove();
+    if (lastRow >= 1) {
+      sheet.getRange(1, 1, Math.max(lastRow, 2), numCols).createFilter();
+    }
+  } catch (e) {}
+  for (let c = 1; c <= numCols; c++) {
+    sheet.autoResizeColumn(c);
+  }
+}
+
+function doPost(e) {
+  try {
+    const data = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    const action = data.action || 'close_pond';
+    if (action === 'ping') {
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, message: 'pong' })).setMimeType(ContentService.MimeType.JSON);
+    }
+
+    const APP_ROOT_FOLDER_ID = '1kTfL7rUI8XGrpx_6mdfOjalxhaK0-Ql9';
+
+    function getOrCreateFolder_(name) {
+      const parent = DriveApp.getFolderById(APP_ROOT_FOLDER_ID);
+      const inside = parent.getFoldersByName(name);
+      if (inside.hasNext()) return inside.next();
+      const anywhere = DriveApp.getFoldersByName(name);
+      if (anywhere.hasNext()) {
+        const existing = anywhere.next();
+        existing.moveTo(parent);
+        return existing;
+      }
+      return parent.createFolder(name);
+    }
+
+    function uploadBase64Image_(base64Str, mimeTypeHint, fileName, folderName) {
+      const parts = String(base64Str).split(',');
+      const mimeMatch = parts[0].match(/data:(.*?);base64/);
+      const mimeType = (mimeMatch && mimeMatch[1]) || mimeTypeHint || 'image/jpeg';
+      const bytes = Utilities.base64Decode(parts[1] || '');
+      const folder = getOrCreateFolder_(folderName);
+      const blob = Utilities.newBlob(bytes, mimeType, fileName);
+      const file = folder.createFile(blob);
+      file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+      return {
+        fileId: file.getId(),
+        fileUrl: file.getUrl(),
+        imageUrl: 'https://drive.google.com/thumbnail?id=' + file.getId() + '&sz=w600'
+      };
+    }
+
+    if (action === 'upload_image') {
+      const b64 = String(data.imageBase64 || '');
+      if (b64.indexOf('data:image/') !== 0) {
+        return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'รูปแบบรูปภาพไม่ถูกต้อง' })).setMimeType(ContentService.MimeType.JSON);
+      }
+      const folderName = String(data.folderName || 'รูปสินค้า_บ่อตกปลาสาย4');
+      const fileName = String(data.fileName || ('img_' + Date.now() + '.jpg'));
+      const uploaded = uploadBase64Image_(b64, data.imageMimeType || 'image/jpeg', fileName, folderName);
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, fileId: uploaded.fileId, fileUrl: uploaded.fileUrl, imageUrl: uploaded.imageUrl })).setMimeType(ContentService.MimeType.JSON);
+    }
+
+    if (action === 'save_state') {
+      const folder = getOrCreateFolder_('ข้อมูลระบบ_บ่อตกปลาสาย4');
+      const fileName = 'pos_data.json';
+      const content = JSON.stringify(stripBase64Deep_(data.state || {}));
+      const files = folder.getFilesByName(fileName);
+      let file;
+      if (files.hasNext()) {
+        file = files.next();
+        file.setContent(content);
+      } else {
+        file = folder.createFile(fileName, content, MimeType.PLAIN_TEXT);
+      }
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, fileId: file.getId(), fileUrl: file.getUrl(), savedAt: new Date().toISOString() })).setMimeType(ContentService.MimeType.JSON);
+    }
+
+    if (action === 'load_state') {
+      const folder = getOrCreateFolder_('ข้อมูลระบบ_บ่อตกปลาสาย4');
+      const files = folder.getFilesByName('pos_data.json');
+      if (!files.hasNext()) {
+        return ContentService.createTextOutput(JSON.stringify({ ok: true, found: false })).setMimeType(ContentService.MimeType.JSON);
+      }
+      const file = files.next();
+      const raw = file.getBlob().getDataAsString('UTF-8');
+      const parsed = JSON.parse(raw || '{}');
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, found: true, state: parsed, fileUrl: file.getUrl(), savedAt: file.getLastUpdated().toISOString() })).setMimeType(ContentService.MimeType.JSON);
+    }
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+
+    if (action === 'load_history') {
+      const targetDate = normalizeDateKey_(data.date || '');
+      const billsSheet = ss.getSheetByName('รายละเอียดบิล');
+      const summarySheet = ss.getSheetByName('สรุปยอดขายรายวัน');
+      const bills = [];
+      if (billsSheet && billsSheet.getLastRow() > 1) {
+        const colCount = Math.max(17, Math.min(19, billsSheet.getLastColumn()));
+        const rows = billsSheet.getRange(2, 1, billsSheet.getLastRow() - 1, colCount).getValues();
+        for (let i = rows.length - 1; i >= 0; i--) {
+          const r = rows[i];
+          const rowDate = normalizeDateKey_(r[1]);
+          if (targetDate && rowDate !== targetDate) continue;
+          bills.push({
+            id: String(r[0] || ('sheet-' + i)),
+            date: rowDate,
+            billNo: String(r[2] || ''),
+            customerName: String(r[3] || ''),
+            spot: String(r[4] || ''),
+            type: String(r[5] || ''),
+            rodsText: String(r[6] || ''),
+            ordersText: String(r[7] || ''),
+            fishWeightKg: Number(r[8]) || 0,
+            fishTotal: Number(r[9]) || 0,
+            discount: Number(r[10]) || 0,
+            grandTotal: Number(r[11]) || 0,
+            orderCost: Number(r[12]) || 0,
+            profit: Number(r[13]) || 0,
+            paymentMethodLabel: String(r[14] || ''),
+            cashReceived: Number(r[15]) || 0,
+            change: Number(r[16]) || 0,
+            slipImageUrl: String(r[17] || '')
+          });
+          if (!targetDate && bills.length >= 200) break;
+        }
+      }
+      const summaries = [];
+      if (summarySheet && summarySheet.getLastRow() > 1) {
+        const sRows = summarySheet.getRange(2, 1, summarySheet.getLastRow() - 1, 12).getValues();
+        for (let j = sRows.length - 1; j >= 0; j--) {
+          const s = sRows[j];
+          const sDate = normalizeDateKey_(s[0]);
+          if (targetDate && sDate !== targetDate) continue;
+          summaries.push({
+            date: sDate,
+            billCount: Number(s[1]) || 0,
+            totalRods: Number(s[2]) || 0,
+            totalFishKg: Number(s[3]) || 0,
+            cashTotal: Number(s[4]) || 0,
+            transferTotal: Number(s[5]) || 0,
+            otherTotal: Number(s[6]) || 0,
+            grandTotal: Number(s[7]) || 0,
+            totalProductCost: Number(s[8]) || 0,
+            grossProfit: Number(s[9]) || 0,
+            totalExpenses: Number(s[10]) || 0,
+            netProfit: Number(s[11]) || 0
+          });
+        }
+      }
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, date: targetDate, bills: bills, summaries: summaries })).setMimeType(ContentService.MimeType.JSON);
+    }
+
+    if (action === 'expense') {
+      const lock = LockService.getScriptLock();
+      if (!lock.tryLock(10000)) {
+        return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองอีกครั้ง' })).setMimeType(ContentService.MimeType.JSON);
+      }
+      try {
+        const exp = data.expense || {};
+        const expSheet = ss.getSheetByName('บันทึกรายจ่าย') || ss.insertSheet('บันทึกรายจ่าย');
+        const expHeaders = ['รหัสรายจ่าย', 'วันที่จ่าย', 'หมวดหมู่', 'รายการ/ร้านค้า', 'จำนวนเงิน', 'ช่องทางจ่าย', 'หมายเหตุ', 'ลิงก์ภาพบิล', 'ตัวอย่างภาพบิล'];
+        if (expSheet.getLastRow() === 0) expSheet.appendRow(expHeaders);
+
+        const expId = String(exp.id || '').trim();
+        if (expId && expSheet.getLastRow() > 1) {
+          const rows = expSheet.getRange(2, 1, expSheet.getLastRow() - 1, 8).getValues();
+          const dup = rows.find(function(r) { return String(r[0] || '').trim() === expId; });
+          if (dup) {
+            const dupThumb = toDriveThumbnailUrl_(dup[7] || '');
+            return ContentService.createTextOutput(JSON.stringify({ ok: true, duplicate: true, fileUrl: dupThumb, imageUrl: dupThumb })).setMimeType(ContentService.MimeType.JSON);
+          }
+        }
+
+        let thumbUrl = '';
+        if (exp.imageBase64 && String(exp.imageBase64).indexOf('data:image/') === 0) {
+          const uploaded = uploadBase64Image_(exp.imageBase64, exp.imageMimeType || 'image/jpeg', (exp.date || 'bill') + '_' + (expId || Date.now()) + '.jpg', 'ใบเสร็จรายจ่าย_บ่อตกปลา');
+          thumbUrl = uploaded.imageUrl;
+        } else if (exp.imageUrl) {
+          thumbUrl = toDriveThumbnailUrl_(exp.imageUrl);
+        }
+        const nextRow = expSheet.getLastRow() + 1;
+        const imageFormula = thumbUrl ? ('=IMAGE(H' + nextRow + ')') : '';
+        expSheet.appendRow([expId, String(exp.date || ''), exp.category || '', exp.title || '', exp.amount || 0, exp.paymentMethodLabel || '', exp.note || '', thumbUrl, imageFormula]);
+        expSheet.getRange(nextRow, 2).setNumberFormat('@');
+        formatSheetAsTable_(expSheet, expHeaders, { headerBg: '#9f1239', currencyCols: [5], imageCol: 9, imageRowHeight: 90 });
+        if (exp.date) recalcDailySummary_(ss, exp.date);
+        SpreadsheetApp.flush();
+        return ContentService.createTextOutput(JSON.stringify({ ok: true, fileUrl: thumbUrl, imageUrl: thumbUrl })).setMimeType(ContentService.MimeType.JSON);
+      } finally {
+        lock.releaseLock();
+      }
+    }
+
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(10000)) {
+      return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'ระบบกำลังบันทึกข้อมูลปิดบ่ออื่นอยู่ กรุณาลองอีกครั้ง' })).setMimeType(ContentService.MimeType.JSON);
+    }
+    try {
+      const s = data.summary || {};
+      const dateVal = normalizeDateKey_(s.date || '');
+      const billsSheet = ss.getSheetByName('รายละเอียดบิล') || ss.insertSheet('รายละเอียดบิล');
+      const billsHeaders = ['รหัสบิล', 'วันที่', 'เลขบิล', 'ลูกค้า', 'ซุ้ม', 'ประเภท', 'คันเบ็ด', 'สินค้า', 'ปลา(กก.)', 'ค่าปลา', 'ส่วนลด', 'ยอดสุทธิ', 'ต้นทุนสินค้า', 'กำไร(หักต้นทุน)', 'ช่องทาง', 'รับเงิน', 'เงินทอน', 'ลิงก์รูปใบเสร็จ', 'ตัวอย่างรูปใบเสร็จ'];
+      if (billsSheet.getLastRow() === 0) {
+        billsSheet.appendRow(billsHeaders);
+      } else {
+        billsSheet.getRange(1, 1, 1, billsHeaders.length).setValues([billsHeaders]);
+      }
+
+      const slipSheet = ss.getSheetByName('ประวัติชำระและสลิป') || ss.insertSheet('ประวัติชำระและสลิป');
+      const slipHeaders = ['รหัสบิล', 'วันที่', 'เลขบิล', 'ลูกค้า', 'รายการชำระ', 'ช่องทาง', 'ยอดชำระ', 'ลิงก์สลิป', 'ตัวอย่างสลิป'];
+      if (slipSheet.getLastRow() === 0) slipSheet.appendRow(slipHeaders);
+
+      const resolveImageLink_ = function(raw, folderNameOpt, fileNameOpt) {
+        let sUrl = String(raw || '').trim();
+        if (sUrl.indexOf('data:image/') === 0) {
+          try {
+            const uploaded = uploadBase64Image_(sUrl, 'image/jpeg', fileNameOpt || ('slip_' + Date.now() + '.jpg'), folderNameOpt || 'สลิปโอนเงิน_บ่อตกปลาสาย4');
+            if (uploaded && uploaded.imageUrl) return uploaded.imageUrl;
+          } catch (err) {
+            return '';
+          }
+        }
+        return toDriveThumbnailUrl_(sUrl);
+      };
+
+      const details = Array.isArray(data.billDetails) ? data.billDetails : [];
+      const existingBillRowMap = {};
+      if (billsSheet.getLastRow() > 1) {
+        const bVals = billsSheet.getRange(2, 1, billsSheet.getLastRow() - 1, 19).getValues();
+        bVals.forEach(function(row, idx) {
+          const id = String(row[0] || '').trim();
+          if (id) existingBillRowMap[id] = { rowNum: idx + 2, receiptLink: String(row[17] || '').trim(), paidCol: Number(row[15]) || 0 };
+        });
+      }
+
+      const existingSlipKeys = new Set();
+      if (slipSheet.getLastRow() > 1) {
+        const slVals = slipSheet.getRange(2, 1, slipSheet.getLastRow() - 1, 7).getValues();
+        slVals.forEach(function(row) {
+          existingSlipKeys.add(String(row[0] || '').trim() + '|' + String(row[4] || '').trim() + '|' + (Number(row[6]) || 0));
+        });
+      }
+
+      let addedSlipRows = false;
+      details.forEach(function(b) {
+        const bId = String(b.id || '').trim();
+        const bDate = normalizeDateKey_(b.date || dateVal);
+        const totalReceived = Number(b.totalReceived) > 0
+          ? Number(b.totalReceived)
+          : (Number(b.cashReceived) > 0 ? Number(b.cashReceived) : (Number(b.grandTotal) || 0));
+        const receiptLink = resolveImageLink_(b.receiptImageUrl || '', 'ใบเสร็จ_บ่อตกปลาสาย4', 'receipt_' + (bDate || 'bill') + '_' + (b.billNo || Date.now()) + '.jpg');
+
+        if (!existingBillRowMap[bId]) {
+          const nextBillRow = billsSheet.getLastRow() + 1;
+          const receiptFormula = receiptLink ? ('=IMAGE(R' + nextBillRow + ')') : '';
+          billsSheet.appendRow([bId, bDate, b.billNo, b.customerName, b.spot, b.type, b.rodsText, b.ordersText, b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, b.paymentMethod, totalReceived, b.change || 0, receiptLink, receiptFormula]);
+          billsSheet.getRange(nextBillRow, 2).setNumberFormat('@');
+          existingBillRowMap[bId] = { rowNum: nextBillRow, receiptLink: receiptLink, paidCol: totalReceived };
+        } else {
+          const ex = existingBillRowMap[bId];
+          if (!ex.receiptLink && receiptLink) {
+            billsSheet.getRange(ex.rowNum, 18, 1, 2).setValues([[receiptLink, '=IMAGE(R' + ex.rowNum + ')']]);
+            ex.receiptLink = receiptLink;
+          }
+          if (ex.paidCol === 0 && totalReceived > 0) {
+            billsSheet.getRange(ex.rowNum, 16).setValue(totalReceived);
+            ex.paidCol = totalReceived;
+          }
+        }
+
+        const rounds = Array.isArray(b.paymentRounds) ? b.paymentRounds : [];
+        const positiveRounds = rounds.filter(function(rd) { return (Number(rd.amount) || 0) > 0; });
+        const allSlips = Array.isArray(b.slipImageUrls)
+          ? b.slipImageUrls.filter(function(u) { const su = String(u || '').trim(); return su && (su.indexOf('http://') === 0 || su.indexOf('https://') === 0 || su.indexOf('data:image/') === 0); })
+          : [];
+        const fallbackSlip = String(b.slipImageUrl || '').trim();
+        if (allSlips.length === 0 && fallbackSlip && (fallbackSlip.indexOf('http://') === 0 || fallbackSlip.indexOf('https://') === 0 || fallbackSlip.indexOf('data:image/') === 0)) {
+          allSlips.push(fallbackSlip);
+        }
+
+        if (positiveRounds.length > 0) {
+          positiveRounds.forEach(function(rd) {
+            const amt = Number(rd.amount) || 0;
+            const lbl = String(rd.label || 'ชำระเงิน').trim();
+            const cKey = bId + '|' + lbl + '|' + amt;
+            if (existingSlipKeys.has(cKey)) return;
+            const slipLink = resolveImageLink_(rd.slipImageUrl || '', 'สลิปโอนเงิน_บ่อตกปลาสาย4', 'slip_' + (b.billNo || 'bill') + '_' + Date.now() + '.jpg');
+            const nextSlipRow = slipSheet.getLastRow() + 1;
+            const slipFormula = slipLink ? ('=IMAGE(H' + nextSlipRow + ')') : '';
+            slipSheet.appendRow([bId, bDate, b.billNo, b.customerName, lbl, rd.paymentMethodLabel || b.paymentMethod || '', amt, slipLink, slipFormula]);
+            slipSheet.getRange(nextSlipRow, 2).setNumberFormat('@');
+            existingSlipKeys.add(cKey);
+            addedSlipRows = true;
+          });
+        } else if (allSlips.length > 0) {
+          allSlips.forEach(function(su, si) {
+            const amt = si === 0 ? (Number(b.grandTotal) || 0) : 0;
+            const lbl = 'สลิปการโอนที่ ' + (si + 1);
+            const cKey = bId + '|' + lbl + '|' + amt;
+            if (existingSlipKeys.has(cKey)) return;
+            const slipLink = resolveImageLink_(su, 'สลิปโอนเงิน_บ่อตกปลาสาย4', 'slip_' + (b.billNo || 'bill') + '_' + (si + 1) + '_' + Date.now() + '.jpg');
+            const nextSlipRow = slipSheet.getLastRow() + 1;
+            const slipFormula = slipLink ? ('=IMAGE(H' + nextSlipRow + ')') : '';
+            slipSheet.appendRow([bId, bDate, b.billNo, b.customerName, lbl, b.paymentMethod || '', amt, slipLink, slipFormula]);
+            slipSheet.getRange(nextSlipRow, 2).setNumberFormat('@');
+            existingSlipKeys.add(cKey);
+            addedSlipRows = true;
+          });
+        } else {
+          const amt = Number(b.grandTotal) || 0;
+          const lbl = amt > 0 ? 'ชำระเงิน (สรุปจากบิล)' : 'ปิดบิล (ชำระครบแล้ว)';
+          const cKey = bId + '|' + lbl + '|' + amt;
+          if (!existingSlipKeys.has(cKey)) {
+            const nextSlipRow = slipSheet.getLastRow() + 1;
+            slipSheet.appendRow([bId, bDate, b.billNo, b.customerName, lbl, b.paymentMethod || '', amt, '', '']);
+            slipSheet.getRange(nextSlipRow, 2).setNumberFormat('@');
+            existingSlipKeys.add(cKey);
+            addedSlipRows = true;
+          }
+        }
+      });
+
+      formatSheetAsTable_(billsSheet, billsHeaders, { headerBg: '#1e3a8a', weightCols: [9], currencyCols: [10, 11, 12, 13, 14, 16, 17], imageCol: 19, imageRowHeight: 90 });
+      if (addedSlipRows || slipSheet.getLastRow() > 1) {
+        formatSheetAsTable_(slipSheet, slipHeaders, { headerBg: '#0369a1', currencyCols: [7], imageCol: 9, imageRowHeight: 90 });
+      }
+
+      // Single Source of Truth: คำนวณยอดสรุปรายวันใหม่ทั้งหมดจากชีท รายละเอียดบิล + บันทึกรายจ่าย เสมอ
+      recalcDailySummary_(ss, dateVal);
+      SpreadsheetApp.flush();
+    } finally {
+      lock.releaseLock();
+    }
+
+    return ContentService.createTextOutput(JSON.stringify({ ok: true, sheets: { summary: true, bills: true } })).setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: err.message })).setMimeType(ContentService.MimeType.JSON);
+  }
+}
