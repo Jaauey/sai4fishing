@@ -301,27 +301,41 @@ function doPost(e) {
 
       let totalExpenses = 0;
       let expenseCount = 0;
+      let allExpensesTotal = 0;
+      let allExpenseCount = 0;
       const expenseIds = [];
+      const allExpenseIds = [];
       const seenExpIds = {};
+      const seenAllExpIds = {};
 
       if (expSheetRef && expSheetRef.getLastRow() > 1) {
         const eRows = expSheetRef.getRange(2, 1, expSheetRef.getLastRow() - 1, 5).getValues();
         eRows.forEach(function(er) {
-          if (normalizeDateKey_(er[1]) !== targetDate) return;
           const eId = String(er[0] || '').trim();
+          const amt = Number(er[4]) || 0;
+          if (!eId || !seenAllExpIds[eId]) {
+            if (eId) {
+              seenAllExpIds[eId] = true;
+              allExpenseIds.push(eId);
+            }
+            allExpenseCount += 1;
+            allExpensesTotal += amt;
+          }
+          if (normalizeDateKey_(er[1]) !== targetDate) return;
           if (eId && seenExpIds[eId]) return;
           if (eId) {
             seenExpIds[eId] = true;
             expenseIds.push(eId);
           }
           expenseCount += 1;
-          totalExpenses += Number(er[4]) || 0;
+          totalExpenses += amt;
         });
       }
 
       totalSales = round2_(totalSales);
       totalCost = round2_(totalCost);
       totalExpenses = round2_(totalExpenses);
+      allExpensesTotal = round2_(allExpensesTotal);
       const netCash = round2_(totalSales - totalExpenses);
       const netProfit = round2_(totalSales - totalCost - totalExpenses);
       return ContentService.createTextOutput(JSON.stringify({
@@ -332,12 +346,145 @@ function doPost(e) {
         totalCost: totalCost,
         expenseCount: expenseCount,
         totalExpenses: totalExpenses,
+        allExpenseCount: allExpenseCount,
+        allExpensesTotal: allExpensesTotal,
         netCash: netCash,
         netProfit: netProfit,
         billIds: billIds,
         expenseIds: expenseIds,
+        allExpenseIds: allExpenseIds,
         fetchedAt: new Date().toISOString()
       })).setMimeType(ContentService.MimeType.JSON);
+    }
+
+    if (action === 'sync_stock') {
+      const lock = LockService.getScriptLock();
+      if (!lock.tryLock(10000)) {
+        return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองอีกครั้ง' })).setMimeType(ContentService.MimeType.JSON);
+      }
+      try {
+        const items = Array.isArray(data.items) ? data.items : [];
+        const stockSheet = ss.getSheetByName('สต๊อกสินค้า') || ss.insertSheet('สต๊อกสินค้า');
+        const stockHeaders = ['รายการสินค้า', 'หน่วย', 'ยอดยกมา', 'ยอดสั่งซื้อ', 'ยอดขาย', 'ยอดคงเหลือ', 'ราคาทุนต่อหน่วย', 'ราคาขายต่อหน่วย', 'กำไรต่อหน่วย', 'มูลค่ายอดขาย', 'มูลค่าต้นทุน', 'มูลค่ากำไร'];
+        const titleText = String(data.title || 'บ่อตกปลา สาย4 ฟิชชิ่ง');
+
+        const maxR = Math.max(stockSheet.getLastRow(), 5);
+        if (maxR >= 3) {
+          stockSheet.getRange(3, 1, maxR - 2, 12).breakApart();
+          stockSheet.getRange(3, 1, maxR - 2, 12).clearContent();
+        }
+
+        // Row 3: Banner Title
+        stockSheet.getRange(3, 1, 1, 12).merge()
+          .setValue(titleText)
+          .setFontSize(18)
+          .setFontWeight('bold')
+          .setHorizontalAlignment('center')
+          .setVerticalAlignment('middle')
+          .setBackground('#ffffff')
+          .setFontColor('#0f172a');
+        stockSheet.setRowHeight(3, 40);
+
+        // Row 4: Headers (matching reference image)
+        stockSheet.getRange(4, 1, 1, 12).setValues([stockHeaders])
+          .setBackground('#14532d')
+          .setFontColor('#ffffff')
+          .setFontWeight('bold')
+          .setHorizontalAlignment('center')
+          .setVerticalAlignment('middle')
+          .setWrap(true);
+        stockSheet.setRowHeight(4, 38);
+        stockSheet.setFrozenRows(4);
+
+        if (items.length > 0) {
+          const rows = items.map(function(it, idx) {
+            const r = idx + 5;
+            const opening = it.openingStock === '' || it.openingStock === null || it.openingStock === undefined ? '' : (Number(it.openingStock) || 0);
+            const purchased = it.purchasedStock === '' || it.purchasedStock === null || it.purchasedStock === undefined ? '' : (Number(it.purchasedStock) || 0);
+            const sold = Number(it.soldQty) || 0;
+            const cost = Number(it.cost) || 0;
+            const price = Number(it.price) || 0;
+            return [
+              String(it.name || ''),
+              String(it.unit || ''),
+              opening,
+              purchased,
+              sold > 0 ? sold : '',
+              '=IF(AND(C' + r + '="",D' + r + '="",E' + r + '=""),"",N(C' + r + ')+N(D' + r + ')-N(E' + r + '))',
+              cost > 0 ? cost : '',
+              price > 0 ? price : '',
+              '=IF(N(G' + r + ')>0,N(H' + r + ')-N(G' + r + '),"")',
+              '=IF(N(E' + r + ')>0,N(E' + r + ')*N(H' + r + '),"")',
+              '=IF(AND(N(E' + r + ')>0,N(G' + r + ')>0),N(E' + r + ')*N(G' + r + '),"")',
+              '=IF(AND(J' + r + '<>"",K' + r + '<>""),N(J' + r + ')-N(K' + r + '),"")'
+            ];
+          });
+          stockSheet.getRange(5, 1, rows.length, 12).setValues(rows);
+
+          const lastDataRow = 4 + rows.length;
+          const totalRow = lastDataRow + 1;
+          stockSheet.getRange(totalRow, 1, 1, 12).setValues([[
+            'รวมทั้งหมด', '', '=SUM(C5:C' + lastDataRow + ')', '=SUM(D5:D' + lastDataRow + ')',
+            '=SUM(E5:E' + lastDataRow + ')', '=SUM(F5:F' + lastDataRow + ')', '', '', '',
+            '=SUM(J5:J' + lastDataRow + ')', '=SUM(K5:K' + lastDataRow + ')', '=SUM(L5:L' + lastDataRow + ')'
+          ]])
+            .setBackground('#f1f5f9')
+            .setFontWeight('bold')
+            .setVerticalAlignment('middle');
+          stockSheet.setRowHeight(totalRow, 28);
+
+          // Formatting
+          stockSheet.getRange(5, 1, rows.length, 1).setHorizontalAlignment('left');
+          stockSheet.getRange(5, 2, rows.length, 1).setHorizontalAlignment('center');
+          stockSheet.getRange(5, 3, rows.length + 1, 4).setHorizontalAlignment('center').setNumberFormat('#,##0.##');
+          stockSheet.getRange(5, 7, rows.length + 1, 6).setHorizontalAlignment('right').setNumberFormat('฿#,##0.00');
+          stockSheet.getRange(5, 1, rows.length, 12).setVerticalAlignment('middle');
+          stockSheet.getRange(4, 1, rows.length + 2, 12).setBorder(true, true, true, true, true, true, '#cbd5e1', SpreadsheetApp.BorderStyle.SOLID);
+          for (let i = 0; i < rows.length; i++) {
+            stockSheet.setRowHeight(5 + i, 26);
+            if (i % 2 === 1) {
+              stockSheet.getRange(5 + i, 1, 1, 12).setBackground('#f8fafc');
+            }
+          }
+        }
+
+        const widths = [190, 90, 85, 85, 80, 90, 105, 105, 100, 105, 105, 105];
+        widths.forEach(function(w, i) { stockSheet.setColumnWidth(i + 1, w); });
+
+        return ContentService.createTextOutput(JSON.stringify({
+          ok: true,
+          count: items.length,
+          sheetName: 'สต๊อกสินค้า',
+          syncedAt: new Date().toISOString()
+        })).setMimeType(ContentService.MimeType.JSON);
+      } finally {
+        lock.releaseLock();
+      }
+    }
+
+    if (action === 'load_stock') {
+      const stockSheet = ss.getSheetByName('สต๊อกสินค้า');
+      if (!stockSheet || stockSheet.getLastRow() < 5) {
+        return ContentService.createTextOutput(JSON.stringify({ ok: true, items: [] })).setMimeType(ContentService.MimeType.JSON);
+      }
+      const numRows = stockSheet.getLastRow() - 4;
+      const vals = stockSheet.getRange(5, 1, numRows, 12).getValues();
+      const items = [];
+      vals.forEach(function(r) {
+        const name = String(r[0] || '').trim();
+        if (!name || name === 'รวมทั้งหมด') return;
+        items.push({
+          name: name,
+          unit: String(r[1] || '').trim(),
+          openingStock: r[2] === '' ? '' : (Number(r[2]) || 0),
+          purchasedStock: r[3] === '' ? '' : (Number(r[3]) || 0),
+          soldQty: Number(r[4]) || 0,
+          remainingStock: r[5] === '' ? '' : (Number(r[5]) || 0),
+          cost: Number(r[6]) || 0,
+          price: Number(r[7]) || 0
+        });
+      });
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, items: items, fetchedAt: new Date().toISOString() })).setMimeType(ContentService.MimeType.JSON);
     }
 
     if (action === 'load_history') {

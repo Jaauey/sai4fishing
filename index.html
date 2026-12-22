@@ -140,7 +140,10 @@
       <div id="history-bills-list" class="space-y-2.5"></div>
 
       <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
-        <h3 class="text-sm font-extrabold text-slate-900">ประวัติการปิดบ่อตกปลา (ส่งเข้า Google Sheet)</h3>
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <h3 class="text-sm font-extrabold text-slate-900">ประวัติการปิดบ่อตกปลา (ส่งเข้า Google Sheet)</h3>
+          <button type="button" id="btn-clear-close-pond-history" onclick="clearClosePondHistory()" class="min-h-[36px] px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold cursor-pointer transition">เคลียร์ประวัติ</button>
+        </div>
         <div id="close-pond-history-list" class="space-y-2 text-xs text-slate-600"></div>
       </div>
     </section>
@@ -185,9 +188,48 @@
           <option value="อื่นๆ">อื่นๆ</option>
         </select>
         <input id="exp-search-input" type="text" oninput="renderExpenses()" placeholder="ค้นหารายการ / ร้านค้า / หมายเหตุ..." class="flex-1 min-w-[200px] min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
+        <button type="button" id="btn-clear-synced-expenses" onclick="clearSyncedExpenses()" class="min-h-[44px] px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-sm font-bold cursor-pointer transition shrink-0">เคลียร์ประวัติที่ซิงก์แล้ว</button>
       </div>
 
       <div id="expenses-list" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+
+      <!-- ตารางสต๊อกสินค้า (รูปแบบอ้างอิงจากตาราง บ่อตกปลา สาย4 ฟิชชิ่ง) -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 class="text-base sm:text-lg font-extrabold text-slate-900">📦 ตารางสต๊อกสินค้า (บ่อตกปลา สาย4 ฟิชชิ่ง)</h3>
+            <p id="stock-sync-status" class="text-xs text-slate-500 mt-0.5">แก้ตัวเลขในตารางได้โดยตรง • ยอดขายและยอดคงเหลือคำนวณอัตโนมัติ และซิงก์เข้าชีท "สต๊อกสินค้า"</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" onclick="openRestockModal()" class="min-h-[42px] px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs sm:text-sm font-bold cursor-pointer transition">+ เติมสต๊อก</button>
+            <button type="button" onclick="seedStockProductsFromTemplate()" class="min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 text-xs sm:text-sm font-bold cursor-pointer transition">📋 โหลดรายการ 19 อย่าง</button>
+            <button type="button" onclick="loadStockSheetFromGoogle(true)" class="min-h-[42px] px-3.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-xs sm:text-sm font-bold cursor-pointer transition">📥 ดึงจากชีท</button>
+            <button type="button" onclick="syncStockSheetToGoogle(true)" class="min-h-[42px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold cursor-pointer transition">🔄 ซิงก์ชีทสต๊อก</button>
+          </div>
+        </div>
+        <div class="overflow-x-auto rounded-xl border border-slate-200">
+          <table class="w-full min-w-[980px] text-xs border-collapse">
+            <thead>
+              <tr class="bg-[#14532d] text-white text-center">
+                <th class="px-2.5 py-2.5 font-bold text-left border-r border-emerald-900/40">รายการสินค้า</th>
+                <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">หน่วย</th>
+                <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">ยอดยกมา</th>
+                <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">ยอดสั่งซื้อ</th>
+                <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">ยอดขาย</th>
+                <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">ยอดคงเหลือ</th>
+                <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">ราคาทุนต่อหน่วย</th>
+                <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">ราคาขายต่อหน่วย</th>
+                <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">กำไรต่อหน่วย</th>
+                <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">มูลค่ายอดขาย</th>
+                <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">มูลค่าต้นทุน</th>
+                <th class="px-2 py-2.5 font-bold">มูลค่ากำไร</th>
+              </tr>
+            </thead>
+            <tbody id="stock-table-body" class="divide-y divide-slate-200"></tbody>
+            <tfoot id="stock-table-foot" class="bg-slate-100 font-extrabold text-slate-900"></tfoot>
+          </table>
+        </div>
+      </div>
     </section>
 
     <!-- แท็บ 4: สินค้า & ราคาคันเบ็ด -->
@@ -580,7 +622,7 @@
       <div class="flex items-start justify-between gap-2">
         <div>
           <h3 class="text-base font-extrabold text-slate-900">แก้ไขข้อมูลร้าน & เงื่อนไขปลาชั่งออก</h3>
-          <p id="set-app-version" class="mt-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-bold">เวอร์ชันเว็บ v2.5.2 • อัปเดต 22/12/2026</p>
+          <p id="set-app-version" class="mt-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-bold">เวอร์ชันเว็บ v2.6.2 • อัปเดต 22/12/2026</p>
         </div>
         <button type="button" onclick="closeModal('modal-settings')" class="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer leading-none">×</button>
       </div>
@@ -705,10 +747,14 @@
 
       <div class="space-y-2">
         <p class="text-sm font-bold text-slate-700">ช่องทางชำระเงิน</p>
-        <div class="grid grid-cols-3 gap-2">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <button type="button" data-mp-pm="cash" onclick="setMidPaymentMethod('cash')" class="mp-pm-btn min-h-[46px] px-2 rounded-xl border-2 text-sm font-bold cursor-pointer">💵 เงินสด</button>
           <button type="button" data-mp-pm="transfer" onclick="setMidPaymentMethod('transfer')" class="mp-pm-btn min-h-[46px] px-2 rounded-xl border-2 text-sm font-bold cursor-pointer">📲 โอน/QR</button>
           <button type="button" data-mp-pm="other" onclick="setMidPaymentMethod('other')" class="mp-pm-btn min-h-[46px] px-2 rounded-xl border-2 text-sm font-bold cursor-pointer">อื่นๆ</button>
+          <button type="button" data-mp-pm="unpaid" onclick="setMidPaymentMethod('unpaid')" class="mp-pm-btn min-h-[46px] px-2 rounded-xl border-2 text-sm font-bold cursor-pointer">⏳ ยังไม่ชำระ</button>
+        </div>
+        <div id="mp-unpaid-box" class="hidden rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 font-medium">
+          รายการนี้จะถูกบันทึกเข้าบิลเป็นสถานะ <b>ยังไม่ชำระ</b> สามารถกดปุ่ม <b>ชำระบางรายการ</b> หรือชำระรวมตอนปิดบิลภายหลังได้
         </div>
       </div>
 
@@ -837,5 +883,66 @@
   </div>
 
   <script src="assets/js/app.js"></script>
+  <!-- Modal: ชำระเงินบางรายการ (เลือกเป็นรายการ) -->
+  <div id="modal-partial-pay" class="fixed inset-0 z-[56] hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-lg font-extrabold text-slate-900">🧾 ชำระเงิน (เลือกเป็นรายการ)</h3>
+          <p id="pp-subtitle" class="text-xs text-slate-500 mt-0.5"></p>
+        </div>
+        <button type="button" onclick="closeModal('modal-partial-pay')" class="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 text-2xl font-bold cursor-pointer">×</button>
+      </div>
+      <div id="pp-items-list" class="space-y-2 max-h-72 overflow-y-auto"></div>
+      <div class="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 flex items-center justify-between">
+        <div>
+          <p class="text-xs font-bold text-amber-800">ยอดรายการที่เลือก</p>
+          <p id="pp-selected-count" class="text-[11px] text-amber-700">เลือก 0 รายการ</p>
+        </div>
+        <p id="pp-total-amount" class="text-2xl font-extrabold text-amber-700 tabular-nums">฿0</p>
+      </div>
+      <div class="flex gap-2 pt-2 border-t border-slate-100">
+        <button type="button" onclick="closeModal('modal-partial-pay')" class="min-h-[46px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold cursor-pointer">ยกเลิก</button>
+        <button type="button" onclick="confirmPartialPaySelection()" class="flex-1 min-h-[46px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold cursor-pointer">ไปหน้าชำระเงินที่เลือก</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: เติมสต๊อกสินค้า -->
+  <div id="modal-restock-item" class="fixed inset-0 z-[57] hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-lg font-extrabold text-slate-900">+ เติมสต๊อกสินค้า</h3>
+          <p class="text-xs text-slate-500 mt-0.5">บวกจำนวนเข้า "ยอดสั่งซื้อ" และซิงก์เข้าชีทสต๊อกสินค้า</p>
+        </div>
+        <button type="button" onclick="closeModal('modal-restock-item')" class="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 text-2xl font-bold cursor-pointer">×</button>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label for="rs-product-select" class="block text-xs font-bold text-slate-700 mb-1">เลือกสินค้า</label>
+          <select id="rs-product-select" onchange="onRestockProductChange()" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-semibold"></select>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label for="rs-qty" class="block text-xs font-bold text-slate-700 mb-1">จำนวนที่สั่งเพิ่ม</label>
+            <input id="rs-qty" type="number" min="1" step="1" value="1" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-bold tabular-nums" />
+          </div>
+          <div>
+            <label for="rs-unit-cost" class="block text-xs font-bold text-slate-700 mb-1">ราคาทุนต่อหน่วย (บาท)</label>
+            <input id="rs-unit-cost" type="number" min="0" step="0.01" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-bold tabular-nums" />
+          </div>
+        </div>
+        <label class="flex items-center gap-2 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-xl p-2.5 cursor-pointer">
+          <input id="rs-record-expense" type="checkbox" checked class="w-4 h-4 accent-brand-600" />
+          <span>บันทึกเป็นรายจ่ายวันนี้ให้อัตโนมัติ (ตามราคาทุนรวม)</span>
+        </label>
+      </div>
+      <div class="flex gap-2 pt-2 border-t border-slate-100">
+        <button type="button" onclick="closeModal('modal-restock-item')" class="min-h-[46px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold cursor-pointer">ยกเลิก</button>
+        <button type="button" onclick="confirmRestockItem()" class="flex-1 min-h-[46px] px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold cursor-pointer">ยืนยันเติมสต๊อก</button>
+      </div>
+    </div>
+  </div>
 </body>
 </html>
