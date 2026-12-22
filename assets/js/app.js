@@ -3781,6 +3781,8 @@ function openProductModal(id = '') {
   const p = (appState.products || []).find((x) => x.id === id);
   document.getElementById('prod-edit-id').value = p ? p.id : '';
   document.getElementById('prod-name-input').value = p ? p.name : '';
+  const unitInput = document.getElementById('prod-unit-input');
+  if (unitInput) unitInput.value = p ? (p.unit || '') : '';
   document.getElementById('prod-cost-input').value = p ? String(Number(p.cost) || 0) : '0';
   document.getElementById('prod-price-input').value = p ? String(p.price) : '';
   const sel = document.getElementById('prod-category-select');
@@ -3889,6 +3891,7 @@ function saveProduct() {
   const id = document.getElementById('prod-edit-id').value;
   const name = (document.getElementById('prod-name-input').value || '').trim();
   const category = document.getElementById('prod-category-select').value;
+  const unit = (document.getElementById('prod-unit-input')?.value || '').trim();
   const cost = Math.max(0, Number(document.getElementById('prod-cost-input').value) || 0);
   const price = Math.max(0, Number(document.getElementById('prod-price-input').value) || 0);
   if (!name) {
@@ -3897,13 +3900,15 @@ function saveProduct() {
   }
   if (id) {
     const p = appState.products.find((x) => x.id === id);
-    if (p) { p.name = name; p.category = category; p.cost = cost; p.price = price; p.image = productImageDraft; }
+    if (p) { p.name = name; p.category = category; p.unit = unit; p.cost = cost; p.price = price; p.image = productImageDraft; }
   } else {
-    appState.products.push({ id: 'p-' + Date.now(), name, category, cost, price, image: productImageDraft });
+    appState.products.push({ id: 'p-' + Date.now(), name, category, unit, openingStock: 0, purchasedStock: 0, soldQty: 0, cost, price, image: productImageDraft });
   }
   saveState();
   closeModal('modal-product');
   renderCatalog();
+  if (typeof renderStockTable === 'function') renderStockTable();
+  if (appState.settings.webhookUrl && typeof syncStockSheetToGoogle === 'function') syncStockSheetToGoogle(false);
 }
 
 function deleteProduct(id) {
@@ -3918,6 +3923,8 @@ function deleteProduct(id) {
       appState.products.splice(i, 1);
       saveState();
       renderCatalog();
+      if (typeof renderStockTable === 'function') renderStockTable();
+      if (appState.settings.webhookUrl && typeof syncStockSheetToGoogle === 'function') syncStockSheetToGoogle(false);
       showToast(`ลบสินค้า "${p.name}" เรียบร้อย`);
     },
     'ลบสินค้า',
@@ -4121,7 +4128,7 @@ function getWebhookUrlFromQuery() {
   }
 }
 
-const APP_VERSION = 'v2.6.2';
+const APP_VERSION = 'v2.6.3';
 const APP_UPDATED_AT = '22/12/2026';
 
 function openSettingsModal() {
@@ -4334,29 +4341,35 @@ function confirmPartialPaySelection() {
 // ============================================================
 // สต๊อกสินค้า (อ้างอิงตาราง บ่อตกปลา สาย4 ฟิชชิ่ง) + ซิงก์อัตโนมัติ
 // ============================================================
-const STOCK_TEMPLATE_ITEMS = [
-  { name: 'น้ำดื่มอควาฟิน่า 1.5 L', unit: 'ขวดใหญ่', cost: 7.31, price: 20, category: 'เครื่องดื่ม' },
-  { name: 'น้ำดื่มอควาฟิน่า 550 ml', unit: 'ขวดเล็ก', cost: 3.65, price: 10, category: 'เครื่องดื่ม' },
-  { name: 'โค้ก', unit: 'ขวดเล็ก', cost: 0, price: 15, category: 'เครื่องดื่ม' },
-  { name: 'เป๊ปซี่ 340 ml', unit: 'ขวดเล็ก', cost: 9.16, price: 15, category: 'เครื่องดื่ม' },
-  { name: 'สไปร์ท', unit: 'กระป๋อง', cost: 0, price: 17, category: 'เครื่องดื่ม' },
-  { name: 'เป๊ปซี่ 1.26 L', unit: 'ขวดใหญ่', cost: 25.94, price: 40, category: 'เครื่องดื่ม' },
-  { name: 'มินิทเมด สแปลช', unit: 'ขวด', cost: 0, price: 15, category: 'เครื่องดื่ม' },
-  { name: 'ทีพลัส ชาอู่หลง 490 ml', unit: 'ขวด', cost: 14.18, price: 25, category: 'เครื่องดื่ม' },
-  { name: 'โออิชิ กรีนที', unit: 'ขวด', cost: 0, price: 15, category: 'เครื่องดื่ม' },
-  { name: 'ลิปตัน ไอซ์ที', unit: 'ขวด', cost: 13.47, price: 25, category: 'เครื่องดื่ม' },
-  { name: 'M-150', unit: 'ขวด', cost: 0, price: 12, category: 'เครื่องดื่ม' },
-  { name: 'คาราบาวแดง', unit: 'ขวด', cost: 0, price: 12, category: 'เครื่องดื่ม' },
-  { name: 'สปอนเซอร์', unit: 'กระป๋อง', cost: 0, price: 15, category: 'เครื่องดื่ม' },
-  { name: 'เนสกาแฟ', unit: 'กระป๋อง', cost: 0, price: 17, category: 'เครื่องดื่ม' },
-  { name: 'เบียร์ลีโอ', unit: 'ขวดใหญ่', cost: 0, price: 70, category: 'เครื่องดื่ม' },
-  { name: 'เบียร์สิงห์', unit: 'ขวดใหญ่', cost: 0, price: 75, category: 'เครื่องดื่ม' },
-  { name: 'เบียร์ช้าง', unit: 'ขวดใหญ่', cost: 0, price: 70, category: 'เครื่องดื่ม' },
-  { name: 'น้ำแข็งกระติก', unit: 'เล็ก', cost: 0, price: 10, category: 'เครื่องดื่ม' },
-  { name: 'น้ำแข็ง เหยือก', unit: 'เหยือก', cost: 0, price: 5, category: 'เครื่องดื่ม' }
-];
+function ensureStockDailyRollover() {
+  if (!appState || !Array.isArray(appState.products)) return false;
+  const today = getTodayDateStr();
+  const lastDate = appState.stockRolloverDate || '';
+  if (!lastDate) {
+    appState.stockRolloverDate = today;
+    saveState(true);
+    return false;
+  }
+  if (lastDate >= today) return false;
+  appState.products.forEach((p) => {
+    const opening = Number(p.openingStock) || 0;
+    const purchased = Number(p.purchasedStock) || 0;
+    const sold = Number(p.soldQty) || 0;
+    const remain = opening + purchased - sold;
+    p.openingStock = remain;
+    p.purchasedStock = 0;
+    p.soldQty = 0;
+  });
+  appState.stockRolloverDate = today;
+  saveState();
+  if (appState.settings?.webhookUrl && typeof syncStockSheetToGoogle === 'function') {
+    syncStockSheetToGoogle(false);
+  }
+  return true;
+}
 
 function renderStockTable() {
+  ensureStockDailyRollover();
   const tbody = document.getElementById('stock-table-body');
   const tfoot = document.getElementById('stock-table-foot');
   if (!tbody || !tfoot) return;
@@ -4387,12 +4400,8 @@ function renderStockTable() {
     return `
       <tr class="${idx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'} hover:bg-emerald-50/40">
         <td class="px-2.5 py-1.5 font-semibold text-slate-900 border-r border-slate-200 whitespace-nowrap">${escapeHtml(p.name)}</td>
-        <td class="px-1.5 py-1 border-r border-slate-200 text-center">
-          <input type="text" value="${escapeHtml(p.unit || '')}" onchange="updateStockField('${p.id}', 'unit', this.value)" class="w-16 px-1.5 py-1 rounded border border-slate-200 text-center text-xs" placeholder="-" />
-        </td>
-        <td class="px-1.5 py-1 border-r border-slate-200 text-center">
-          <input type="number" step="1" value="${opening || ''}" onchange="updateStockField('${p.id}', 'openingStock', this.value)" class="w-14 px-1.5 py-1 rounded border border-slate-200 text-center text-xs tabular-nums" placeholder="0" />
-        </td>
+        <td class="px-2 py-1.5 border-r border-slate-200 text-center text-slate-600 font-medium whitespace-nowrap">${escapeHtml(p.unit || '-')}</td>
+        <td class="px-2 py-1.5 border-r border-slate-200 text-center font-bold text-slate-700 bg-slate-50/80 tabular-nums">${opening || 0}</td>
         <td class="px-1.5 py-1 border-r border-slate-200 text-center">
           <input type="number" step="1" value="${purchased || ''}" onchange="updateStockField('${p.id}', 'purchasedStock', this.value)" class="w-14 px-1.5 py-1 rounded border border-slate-200 text-center text-xs tabular-nums" placeholder="0" />
         </td>
@@ -4429,45 +4438,14 @@ function renderStockTable() {
 }
 
 function updateStockField(productId, field, rawVal) {
+  if (field === 'unit' || field === 'openingStock') return; // แก้ไขหน่วยได้ที่หน้ารายการสินค้า / ยอดยกมาคำนวณอัตโนมัติ
   const p = (appState.products || []).find((x) => x.id === productId);
   if (!p) return;
-  if (field === 'unit') p.unit = String(rawVal || '').trim();
-  else p[field] = Math.max(0, Number(rawVal) || 0);
+  p[field] = Math.max(0, Number(rawVal) || 0);
   saveState();
   renderStockTable();
   if (typeof renderCatalog === 'function') renderCatalog();
-}
-
-function seedStockProductsFromTemplate() {
-  appState.products = appState.products || [];
-  let added = 0;
-  STOCK_TEMPLATE_ITEMS.forEach((tpl, i) => {
-    const existing = appState.products.find((p) => String(p.name || '').trim() === tpl.name);
-    if (existing) {
-      if (!existing.unit) existing.unit = tpl.unit;
-      if (!(Number(existing.cost) > 0) && tpl.cost > 0) existing.cost = tpl.cost;
-      if (!(Number(existing.price) > 0) && tpl.price > 0) existing.price = tpl.price;
-    } else {
-      appState.products.push({
-        id: 'p-stk-' + (i + 1) + '-' + Date.now().toString().slice(-3),
-        name: tpl.name,
-        category: tpl.category,
-        unit: tpl.unit,
-        openingStock: 0,
-        purchasedStock: 0,
-        soldQty: 0,
-        cost: tpl.cost,
-        price: tpl.price,
-        image: ''
-      });
-      added++;
-    }
-  });
-  saveState();
-  renderStockTable();
-  if (typeof renderCatalog === 'function') renderCatalog();
-  showToast(added > 0 ? `เพิ่มรายการสินค้ามาตรฐานแล้ว ${added} รายการ` : 'มีรายการสินค้ามาตรฐานครบแล้ว');
-  if (appState.settings.webhookUrl) syncStockSheetToGoogle(false);
+  if (appState.settings?.webhookUrl && typeof syncStockSheetToGoogle === 'function') syncStockSheetToGoogle(false);
 }
 
 function openRestockModal() {
@@ -4475,7 +4453,7 @@ function openRestockModal() {
   if (!sel) return;
   const products = appState.products || [];
   if (!products.length) {
-    showToast('ยังไม่มีสินค้า กรุณากดโหลดรายการ 19 อย่างก่อน', 'error');
+    showToast('ยังไม่มีสินค้า กรุณาเพิ่มสินค้าในหน้า สินค้า & ราคาคันเบ็ด ก่อน', 'error');
     return;
   }
   sel.innerHTML = products.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}${p.unit ? ` (${escapeHtml(p.unit)})` : ''}</option>`).join('');
