@@ -2544,6 +2544,22 @@ function getClosePondPayload(dateStr) {
     };
   });
   return {
+    stockSnapshot: (appState.products || []).map((p) => {
+      const opening = Math.max(0, Number(p.openingStock) || 0);
+      const purchased = Math.max(0, Number(p.purchasedStock) || 0);
+      const sold = Math.max(0, Number(p.soldQty) || 0);
+      const remaining = Math.max(0, opening + purchased - sold);
+      return {
+        name: p.name,
+        unit: p.unit || '',
+        openingStock: opening,
+        purchasedStock: purchased,
+        soldQty: sold,
+        remainingStock: remaining,
+        cost: Math.max(0, Number(p.cost) || 0),
+        price: Math.max(0, Number(p.price) || 0)
+      };
+    }),
     action: 'close_pond',
     summary: { date: dateStr, billCount: bills.length, totalRods, totalFishKg, cashTotal, transferTotal, otherTotal, totalSales, totalProductCost, grossProfit, totalExpenses, netProfit },
     billDetails
@@ -2687,12 +2703,22 @@ async function handleClosePondSendClick() {
       netProfit: payload.summary.netProfit,
       savedAt: new Date().toISOString()
     });
+    if (Array.isArray(appState.products)) {
+      appState.products.forEach((p) => {
+        const remain = getProductRemainingStock(p);
+        p.openingStock = remain;
+        p.purchasedStock = 0;
+        p.soldQty = 0;
+      });
+      appState.stockRolloverDate = getTodayDateStr();
+    }
     saveState();
     renderHeaderAndKPIs();
     renderHistory();
     renderClosePondSummary();
+    if (typeof renderStockTable === 'function') renderStockTable();
     loadTodayKpiFromSheet(false);
-    setClosePondStatus(`ส่งเข้า Google Sheet เรียบร้อย และลบบิลที่บันทึกแล้ว ${deletedCount} บิล`);
+    setClosePondStatus(`ส่งเข้า Google Sheet เรียบร้อย (รวมสต๊อกประจำวัน) ยกยอดคงเหลือไปวันถัดไปแล้ว และลบบิล ${deletedCount} บิล`);
   } catch (e) {
     setClosePondStatus('ส่งไม่สำเร็จ: ' + e.message, true);
   } finally {
@@ -2797,6 +2823,88 @@ function stripBase64Deep_(val) {
     return out;
   }
   return val;
+}
+
+function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
+  const dKey = normalizeDateKey_(dateVal || '');
+  const items = Array.isArray(stockItems) ? stockItems : [];
+  if (!dKey || items.length === 0) return false;
+  const stockSheet = ss.getSheetByName('สต๊อกสินค้า') || ss.insertSheet('สต๊อกสินค้า');
+  const headers = ['วันที่', 'รายการสินค้า', 'หน่วย', 'ยอดยกมา', 'ยอดสั่งซื้อ', 'ยอดขาย', 'ยอดคงเหลือ', 'ราคาทุนต่อหน่วย', 'ราคาขายต่อหน่วย', 'กำไรต่อหน่วย', 'มูลค่ายอดขาย', 'มูลค่าต้นทุน', 'มูลค่ากำไร'];
+  if (stockSheet.getLastRow() === 0) {
+    stockSheet.getRange(1, 1, 1, 13).setValues([headers])
+      .setBackground('#14532d').setFontColor('#ffffff').setFontWeight('bold')
+      .setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
+    stockSheet.setRowHeight(1, 36);
+    stockSheet.setFrozenRows(1);
+    const widths = [105, 185, 85, 80, 80, 75, 85, 100, 100, 95, 105, 105, 105];
+    widths.forEach(function(w, i) { stockSheet.setColumnWidth(i + 1, w); });
+  }
+
+  // Delete existing rows for this date (including summary row) to prevent duplicates when re-closing same day
+  if (stockSheet.getLastRow() > 1) {
+    const existingDates = stockSheet.getRange(2, 1, stockSheet.getLastRow() - 1, 1).getValues();
+    for (let r = existingDates.length - 1; r >= 0; r--) {
+      if (normalizeDateKey_(existingDates[r][0]) === dKey) {
+        stockSheet.deleteRow(r + 2);
+      }
+    }
+  }
+
+  const startRow = stockSheet.getLastRow() + 1;
+  const rows = items.map(function(it, idx) {
+    const r = startRow + idx;
+    const opening = Math.max(0, Number(it.openingStock) || 0);
+    const purchased = Math.max(0, Number(it.purchasedStock) || 0);
+    const sold = Math.max(0, Number(it.soldQty) || 0);
+    const cost = Math.max(0, Number(it.cost) || 0);
+    const price = Math.max(0, Number(it.price) || 0);
+    return [
+      dKey,
+      String(it.name || ''),
+      String(it.unit || ''),
+      opening,
+      purchased,
+      sold,
+      '=MAX(0,N(D' + r + ')+N(E' + r + ')-N(F' + r + '))',
+      cost > 0 ? cost : '',
+      price > 0 ? price : '',
+      '=IF(N(H' + r + ')>0,N(I' + r + ')-N(H' + r + '),"")',
+      '=IF(N(F' + r + ')>0,N(F' + r + ')*N(I' + r + '),0)',
+      '=IF(AND(N(F' + r + ')>0,N(H' + r + ')>0),N(F' + r + ')*N(H' + r + '),0)',
+      '=N(K' + r + ')-N(L' + r + ')'
+    ];
+  });
+
+  stockSheet.getRange(startRow, 1, rows.length, 1).setNumberFormat('@');
+  stockSheet.getRange(startRow, 1, rows.length, 13).setValues(rows);
+
+  const endRow = startRow + rows.length - 1;
+  const sumRow = endRow + 1;
+  stockSheet.getRange(sumRow, 1).setNumberFormat('@');
+  stockSheet.getRange(sumRow, 1, 1, 13).setValues([[
+    dKey,
+    'สรุปรวมวันที่ ' + dKey,
+    '',
+    '=SUM(D' + startRow + ':D' + endRow + ')',
+    '=SUM(E' + startRow + ':E' + endRow + ')',
+    '=SUM(F' + startRow + ':F' + endRow + ')',
+    '=SUM(G' + startRow + ':G' + endRow + ')',
+    '',
+    '',
+    '',
+    '=SUM(K' + startRow + ':K' + endRow + ')',
+    '=SUM(L' + startRow + ':L' + endRow + ')',
+    '=SUM(M' + startRow + ':M' + endRow + ')'
+  ]]).setBackground('#e2e8f0').setFontWeight('bold').setVerticalAlignment('middle');
+
+  stockSheet.getRange(startRow, 1, rows.length + 1, 1).setHorizontalAlignment('center');
+  stockSheet.getRange(startRow, 2, rows.length + 1, 1).setHorizontalAlignment('left');
+  stockSheet.getRange(startRow, 3, rows.length + 1, 1).setHorizontalAlignment('center');
+  stockSheet.getRange(startRow, 4, rows.length + 1, 4).setHorizontalAlignment('center').setNumberFormat('#,##0.##');
+  stockSheet.getRange(startRow, 8, rows.length + 1, 6).setHorizontalAlignment('right').setNumberFormat('฿#,##0.00');
+  stockSheet.getRange(startRow, 1, rows.length + 1, 13).setBorder(true, true, true, true, true, true, '#cbd5e1', SpreadsheetApp.BorderStyle.SOLID);
+  return true;
 }
 
 function recalcDailySummary_(ss, dateVal) {
@@ -3490,12 +3598,12 @@ function doPost(e) {
 
       // Single Source of Truth: คำนวณยอดสรุปรายวันใหม่ทั้งหมดจากชีท รายละเอียดบิล + บันทึกรายจ่าย เสมอ
       recalcDailySummary_(ss, dateVal);
+      const stockSaved = appendDailyStockSnapshot_(ss, dateVal, data.stockSnapshot);
       SpreadsheetApp.flush();
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, sheets: { summary: true, bills: true, stock: stockSaved } })).setMimeType(ContentService.MimeType.JSON);
     } finally {
       lock.releaseLock();
     }
-
-    return ContentService.createTextOutput(JSON.stringify({ ok: true, sheets: { summary: true, bills: true } })).setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
     return ContentService.createTextOutput(JSON.stringify({ ok: false, error: err.message })).setMimeType(ContentService.MimeType.JSON);
   }
@@ -4208,7 +4316,7 @@ function getWebhookUrlFromQuery() {
   }
 }
 
-const APP_VERSION = 'v2.6.6';
+const APP_VERSION = 'v2.7.0';
 const APP_UPDATED_AT = '22/12/2026';
 
 function openSettingsModal() {
