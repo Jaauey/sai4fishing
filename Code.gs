@@ -42,18 +42,24 @@ function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
   const items = Array.isArray(stockItems) ? stockItems : [];
   if (!dKey || items.length === 0) return false;
   const stockSheet = ss.getSheetByName('สต๊อกสินค้า') || ss.insertSheet('สต๊อกสินค้า');
-  const headers = ['วันที่', 'รายการสินค้า', 'หน่วย', 'ยอดยกมา', 'ยอดสั่งซื้อ', 'ยอดขาย', 'ยอดคงเหลือ', 'ราคาทุนต่อหน่วย', 'ราคาขายต่อหน่วย', 'กำไรต่อหน่วย', 'มูลค่ายอดขาย', 'มูลค่าต้นทุน', 'มูลค่ากำไร'];
-  if (stockSheet.getLastRow() === 0) {
-    stockSheet.getRange(1, 1, 1, 13).setValues([headers])
+  const headers = [
+    'วันที่', 'หมวดหมู่', 'รายการสินค้า', 'หน่วย',
+    'ยอดยกมา', 'ยอดสั่งซื้อ', 'ยอดขาย', 'ยอดคงเหลือ', 'สถานะสต๊อก',
+    'ราคาทุน/หน่วย', 'ราคาขาย/หน่วย', 'กำไร/หน่วย',
+    'มูลค่ายอดขาย', 'มูลค่าต้นทุน', 'มูลค่ากำไร'
+  ];
+  const colCount = headers.length;
+  if (stockSheet.getLastRow() === 0 || stockSheet.getRange(1, 1).getValue() !== 'วันที่' || stockSheet.getLastColumn() < colCount) {
+    stockSheet.getRange(1, 1, 1, colCount).setValues([headers])
       .setBackground('#14532d').setFontColor('#ffffff').setFontWeight('bold')
       .setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
-    stockSheet.setRowHeight(1, 36);
+    stockSheet.setRowHeight(1, 38);
     stockSheet.setFrozenRows(1);
-    const widths = [105, 185, 85, 80, 80, 75, 85, 100, 100, 95, 105, 105, 105];
+    const widths = [100, 115, 190, 80, 75, 78, 72, 85, 95, 98, 98, 92, 105, 105, 105];
     widths.forEach(function(w, i) { stockSheet.setColumnWidth(i + 1, w); });
   }
 
-  // Delete existing rows for this date (including summary row) to prevent duplicates when re-closing same day
+  // Delete existing rows for this date so re-closing same day replaces cleanly without duplicates
   if (stockSheet.getLastRow() > 1) {
     const existingDates = stockSheet.getRange(2, 1, stockSheet.getLastRow() - 1, 1).getValues();
     for (let r = existingDates.length - 1; r >= 0; r--) {
@@ -73,49 +79,57 @@ function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
     const price = Math.max(0, Number(it.price) || 0);
     return [
       dKey,
+      String(it.category || 'อื่นๆ'),
       String(it.name || ''),
       String(it.unit || ''),
       opening,
       purchased,
       sold,
-      '=MAX(0,N(D' + r + ')+N(E' + r + ')-N(F' + r + '))',
+      '=MAX(0,N(E' + r + ')+N(F' + r + ')-N(G' + r + '))',
+      '=IF(H' + r + '<=0,"สินค้าหมด",IF(H' + r + '<=5,"ใกล้หมด","พร้อมขาย"))',
       cost > 0 ? cost : '',
       price > 0 ? price : '',
-      '=IF(N(H' + r + ')>0,N(I' + r + ')-N(H' + r + '),"")',
-      '=IF(N(F' + r + ')>0,N(F' + r + ')*N(I' + r + '),0)',
-      '=IF(AND(N(F' + r + ')>0,N(H' + r + ')>0),N(F' + r + ')*N(H' + r + '),0)',
-      '=N(K' + r + ')-N(L' + r + ')'
+      '=IF(N(J' + r + ')>0,N(K' + r + ')-N(J' + r + '),"")',
+      '=IF(N(G' + r + ')>0,N(G' + r + ')*N(K' + r + '),0)',
+      '=IF(AND(N(G' + r + ')>0,N(J' + r + ')>0),N(G' + r + ')*N(J' + r + '),0)',
+      '=N(M' + r + ')-N(N' + r + ')'
     ];
   });
 
   stockSheet.getRange(startRow, 1, rows.length, 1).setNumberFormat('@');
-  stockSheet.getRange(startRow, 1, rows.length, 13).setValues(rows);
+  stockSheet.getRange(startRow, 1, rows.length, colCount).setValues(rows);
 
-  const endRow = startRow + rows.length - 1;
-  const sumRow = endRow + 1;
-  stockSheet.getRange(sumRow, 1).setNumberFormat('@');
-  stockSheet.getRange(sumRow, 1, 1, 13).setValues([[
-    dKey,
-    'สรุปรวมวันที่ ' + dKey,
-    '',
-    '=SUM(D' + startRow + ':D' + endRow + ')',
-    '=SUM(E' + startRow + ':E' + endRow + ')',
-    '=SUM(F' + startRow + ':F' + endRow + ')',
-    '=SUM(G' + startRow + ':G' + endRow + ')',
-    '',
-    '',
-    '',
-    '=SUM(K' + startRow + ':K' + endRow + ')',
-    '=SUM(L' + startRow + ':L' + endRow + ')',
-    '=SUM(M' + startRow + ':M' + endRow + ')'
-  ]]).setBackground('#e2e8f0').setFontWeight('bold').setVerticalAlignment('middle');
+  // Subtle styling & alignment (flat table — no merged summary row inside data, so Filter/Sort/Pivot work cleanly)
+  stockSheet.getRange(startRow, 1, rows.length, 2).setHorizontalAlignment('center');
+  stockSheet.getRange(startRow, 3, rows.length, 1).setHorizontalAlignment('left');
+  stockSheet.getRange(startRow, 4, rows.length, 1).setHorizontalAlignment('center');
+  stockSheet.getRange(startRow, 5, rows.length, 4).setHorizontalAlignment('center').setNumberFormat('#,##0.##');
+  stockSheet.getRange(startRow, 9, rows.length, 1).setHorizontalAlignment('center').setFontWeight('bold');
+  stockSheet.getRange(startRow, 10, rows.length, 6).setHorizontalAlignment('right').setNumberFormat('฿#,##0.00');
+  stockSheet.getRange(startRow, 1, rows.length, colCount).setVerticalAlignment('middle')
+    .setBorder(true, true, true, true, true, true, '#cbd5e1', SpreadsheetApp.BorderStyle.SOLID);
 
-  stockSheet.getRange(startRow, 1, rows.length + 1, 1).setHorizontalAlignment('center');
-  stockSheet.getRange(startRow, 2, rows.length + 1, 1).setHorizontalAlignment('left');
-  stockSheet.getRange(startRow, 3, rows.length + 1, 1).setHorizontalAlignment('center');
-  stockSheet.getRange(startRow, 4, rows.length + 1, 4).setHorizontalAlignment('center').setNumberFormat('#,##0.##');
-  stockSheet.getRange(startRow, 8, rows.length + 1, 6).setHorizontalAlignment('right').setNumberFormat('฿#,##0.00');
-  stockSheet.getRange(startRow, 1, rows.length + 1, 13).setBorder(true, true, true, true, true, true, '#cbd5e1', SpreadsheetApp.BorderStyle.SOLID);
+  for (let i = 0; i < rows.length; i++) {
+    const r = startRow + i;
+    stockSheet.setRowHeight(r, 26);
+    stockSheet.getRange(r, 1, 1, colCount).setBackground(i % 2 === 1 ? '#f8fafc' : '#ffffff');
+  }
+
+  // Conditional formatting for สถานะสต๊อก (Col I)
+  const statusRange = stockSheet.getRange(2, 9, Math.max(1, stockSheet.getLastRow() - 1), 1);
+  const rules = [
+    SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('สินค้าหมด').setBackground('#fee2e2').setFontColor('#b91c1c').setBold(true).setRanges([statusRange]).build(),
+    SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('ใกล้หมด').setBackground('#fef3c7').setFontColor('#b45309').setBold(true).setRanges([statusRange]).build(),
+    SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('พร้อมขาย').setBackground('#dcfce7').setFontColor('#15803d').setBold(true).setRanges([statusRange]).build()
+  ];
+  stockSheet.setConditionalFormatRules(rules);
+
+  // Enable AutoFilter across entire table for 1-click filtering/sorting
+  const fullRange = stockSheet.getRange(1, 1, stockSheet.getLastRow(), colCount);
+  const existingFilter = stockSheet.getFilter();
+  if (existingFilter) existingFilter.remove();
+  fullRange.createFilter();
+
   return true;
 }
 
