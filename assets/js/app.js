@@ -310,6 +310,7 @@ async function loadStateFromDrive(manual = false) {
       expenses: Array.isArray(remote.expenses) ? remote.expenses : [],
       closePondHistory: Array.isArray(remote.closePondHistory) ? remote.closePondHistory : []
     };
+    migrateUnpaidPaidBillsBackToActive();
     selectedBillId = appState.activeBills[0]?.id || null;
     saveState(true);
     renderHeaderAndKPIs();
@@ -1241,20 +1242,37 @@ function renderOrderPickerProducts() {
     if (q && !p.name.toLowerCase().includes(q)) return false;
     return true;
   });
-  document.getElementById('op-products-grid').innerHTML = list.map((p) => `
-    <button type="button" onclick="addProductToCart('${p.id}')" class="text-left rounded-xl border border-slate-200 hover:border-brand-500 p-2.5 bg-white cursor-pointer transition space-y-1">
-      ${p.image ? `<img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.name)}" class="w-full h-20 object-cover rounded-lg" />` : '<div class="w-full h-20 rounded-lg bg-slate-100 flex items-center justify-center text-xl">🛍️</div>'}
+  document.getElementById('op-products-grid').innerHTML = list.map((p) => {
+    const remain = getProductRemainingStock(p);
+    const out = remain <= 0;
+    return `
+    <button type="button" ${out ? 'disabled' : `onclick="addProductToCart('${p.id}')"`} class="text-left rounded-xl border p-2.5 transition space-y-1 ${out ? 'border-rose-200 bg-rose-50/50 opacity-75 cursor-not-allowed' : 'border-slate-200 hover:border-brand-500 bg-white cursor-pointer'}">
+      ${p.image ? `<img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.name)}" class="w-full h-20 object-cover rounded-lg ${out ? 'grayscale' : ''}" />` : `<div class="w-full h-20 rounded-lg bg-slate-100 flex items-center justify-center text-xl ${out ? 'grayscale' : ''}">🛍️</div>`}
       <p class="text-xs font-bold text-slate-900 truncate">${escapeHtml(p.name)}</p>
-      <p class="text-xs font-extrabold text-brand-700 tabular-nums">${formatCurrency(p.price)}</p>
-    </button>
-  `).join('') || '<p class="col-span-3 text-xs text-slate-400 text-center py-6">ไม่พบสินค้า</p>';
+      <div class="flex items-center justify-between gap-1">
+        <p class="text-xs font-extrabold ${out ? 'text-slate-400' : 'text-brand-700'} tabular-nums">${formatCurrency(p.price)}</p>
+        ${out ? '<span class="text-[10px] font-extrabold text-rose-600">สินค้าหมด</span>' : `<span class="text-[10px] font-semibold text-slate-500 tabular-nums">เหลือ ${remain}</span>`}
+      </div>
+      ${out ? '<p class="text-[10px] font-bold text-rose-600">ต้องเติมสต๊อกสินค้าก่อน</p>' : ''}
+    </button>`;
+  }).join('') || '<p class="col-span-3 text-xs text-slate-400 text-center py-6">ไม่พบสินค้า</p>';
 }
 
 function addProductToCart(productId) {
   const p = (appState.products || []).find((x) => x.id === productId);
   if (!p) return;
+  const remain = getProductRemainingStock(p);
+  if (remain <= 0) {
+    showToast(`สินค้า "${p.name}" หมด กรุณาเติมสต๊อกสินค้าก่อน`, 'error');
+    return;
+  }
   const ex = orderPickerCart.find((i) => i.productId === p.id);
-  if (ex) ex.qty += 1;
+  const nextQty = (ex ? ex.qty : 0) + 1;
+  if (nextQty > remain) {
+    showToast(`สินค้า "${p.name}" เหลือเพียง ${remain}${p.unit ? ' ' + p.unit : ' ชิ้น'}`, 'error');
+    return;
+  }
+  if (ex) ex.qty = nextQty;
   else orderPickerCart.push({ productId: p.id, name: p.name, cost: Math.max(0, Number(p.cost) || 0), price: Number(p.price) || 0, qty: 1 });
   renderOrderPickerCart();
 }
@@ -1274,8 +1292,19 @@ function addCustomOrderItem() {
 
 function adjustCartQty(idx, delta) {
   if (!orderPickerCart[idx]) return;
-  orderPickerCart[idx].qty += delta;
-  if (orderPickerCart[idx].qty <= 0) orderPickerCart.splice(idx, 1);
+  const item = orderPickerCart[idx];
+  if (delta > 0 && item.productId) {
+    const p = (appState.products || []).find((x) => x.id === item.productId);
+    if (p) {
+      const remain = getProductRemainingStock(p);
+      if (item.qty + delta > remain) {
+        showToast(`สินค้า "${p.name}" เหลือเพียง ${remain}${p.unit ? ' ' + p.unit : ' ชิ้น'}`, 'error');
+        return;
+      }
+    }
+  }
+  item.qty += delta;
+  if (item.qty <= 0) orderPickerCart.splice(idx, 1);
   if (orderPickerCart.length === 0) walkinCashEdited = false;
   renderOrderPickerCart();
 }
@@ -1453,7 +1482,33 @@ function submitOrderPicker() {
       onConfirm: (payment) => {
         const billNo = String(appState.billCounter || 1).padStart(3, '0');
         appState.billCounter = (appState.billCounter || 1) + 1;
-        appState.paidBills.unshift({
+        if (payment.isUnpaid) {
+          const pendingBill = {
+            id: 'unassigned-' + Date.now(),
+            billNo,
+            customerName: note || `รอระบุบิล #${billNo}`,
+            spot: '',
+            type: 'unassigned',
+            isUnassigned: true,
+            openedAt: new Date().toISOString(),
+            rods: [],
+            orders: cartSnapshot.map((i) => ({ ...i, paidQty: 0, paid: false })),
+            paymentLogs: [],
+            fishWeightKg: 0,
+            discount: disc
+          };
+          appState.activeBills.unshift(pendingBill);
+          selectedBillId = pendingBill.id;
+          if (billFilter === 'rods-only') billFilter = 'all';
+          saveState();
+          closeModal('modal-order-picker');
+          renderHeaderAndKPIs();
+          setBillFilter(billFilter);
+          switchTab('bills');
+          showToast(`บันทึกสินค้าไม่ระบุบิล #${billNo} ไว้ในบิลที่เปิดอยู่แล้ว (ยังไม่ชำระ)`);
+          return;
+        }
+        const paidWalkin = {
           id: 'walkin-' + Date.now(),
           billNo,
           customerName: note || 'ลูกค้าไม่เปิดบิล (ขายหน้าร้าน)',
@@ -1461,7 +1516,7 @@ function submitOrderPicker() {
           type: 'walkin',
           isWalkin: true,
           rods: [],
-          orders: cartSnapshot,
+          orders: cartSnapshot.map((i) => ({ ...i, paidQty: Number(i.qty) || 0, paid: true })),
           fishWeightKg: 0,
           rodTotal: 0,
           orderTotal: subtotal,
@@ -1474,7 +1529,9 @@ function submitOrderPicker() {
           cashReceived: payment.cashReceived,
           change: payment.change,
           slipImageUrl: payment.slipImageUrl || ''
-        });
+        };
+        appState.paidBills.unshift(paidWalkin);
+        if (typeof applyBillSalesToStock === 'function') applyBillSalesToStock(paidWalkin);
         saveState();
         closeModal('modal-order-picker');
         renderHeaderAndKPIs();
@@ -1631,9 +1688,25 @@ function getCheckoutPreviewTotals(bill) {
   const discount = Math.max(0, Number(document.getElementById('co-discount')?.value) || 0);
   const base = calcBillTotals({ ...bill, fishWeightKg, discount });
   const extraOrderTotal = round2(checkoutExtraItems.reduce((s, o) => s + (Number(o.price) || 0) * (Number(o.qty) || 0), 0));
-  const alreadyPaidAmount = round2(base.rodTotal + base.orderTotal);
-  const amountDue = round2(Math.max(0, base.fishTotal + extraOrderTotal - discount));
-  const fullBillTotal = round2(Math.max(0, alreadyPaidAmount + base.fishTotal + extraOrderTotal - discount));
+  const fullBillTotal = round2(Math.max(0, base.rodTotal + base.orderTotal + base.fishTotal + extraOrderTotal - discount));
+  const logs = Array.isArray(bill?.paymentLogs) ? bill.paymentLogs : [];
+  let alreadyPaidAmount = 0;
+  if (logs.length > 0) {
+    alreadyPaidAmount = round2(logs
+      .filter((l) => l && !l.isUnpaid && l.paymentMethod !== 'unpaid')
+      .reduce((s, l) => s + (Number(l.amount) || 0), 0));
+  } else {
+    const paidRodAmt = (bill.rods || []).reduce((s, r) => {
+      const pq = r.paid === true && r.paidQty === undefined ? (Number(r.qty) || 0) : Math.min(Number(r.qty) || 0, Number(r.paidQty) || 0);
+      return s + (Number(r.price) || 0) * pq;
+    }, 0);
+    const paidOrderAmt = (bill.orders || []).reduce((s, o) => {
+      const pq = o.paid === true && o.paidQty === undefined ? (Number(o.qty) || 0) : Math.min(Number(o.qty) || 0, Number(o.paidQty) || 0);
+      return s + (Number(o.price) || 0) * pq;
+    }, 0);
+    alreadyPaidAmount = round2(paidRodAmt + paidOrderAmt);
+  }
+  const amountDue = round2(Math.max(0, fullBillTotal - alreadyPaidAmount));
   return { ...base, extraOrderTotal, alreadyPaidAmount, amountDue, fullBillTotal };
 }
 
@@ -1648,6 +1721,10 @@ function updateCheckoutTotals() {
   document.getElementById('co-fish-total').textContent = formatCurrency(t.fishTotal);
   document.getElementById('co-extra-total').textContent = formatCurrency(t.extraOrderTotal);
   document.getElementById('co-extra-total-row')?.classList.toggle('hidden', t.extraOrderTotal <= 0);
+  const paidRow = document.getElementById('co-paid-already-row');
+  const paidEl = document.getElementById('co-paid-already');
+  if (paidRow) paidRow.classList.toggle('hidden', t.alreadyPaidAmount <= 0);
+  if (paidEl) paidEl.textContent = '-' + formatCurrency(t.alreadyPaidAmount);
   document.getElementById('co-grand-total').textContent = formatCurrency(t.amountDue);
   const fullEl = document.getElementById('co-full-bill-total');
   if (fullEl) fullEl.textContent = formatCurrency(t.fullBillTotal);
@@ -2883,6 +2960,9 @@ function doPost(e) {
   try {
     const data = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     const action = data.action || 'close_pond';
+    if (action !== 'close_pond' && action !== 'save_state' && action !== 'load_state' && action !== 'upload_image' && action !== 'daily_kpi' && action !== 'sync_stock' && action !== 'load_stock' && action !== 'load_history' && action !== 'expense') {
+      return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'ไม่รองรับคำสั่ง: ' + action })).setMimeType(ContentService.MimeType.JSON);
+    }
     if (action === 'ping') {
       return ContentService.createTextOutput(JSON.stringify({ ok: true, message: 'pong' })).setMimeType(ContentService.MimeType.JSON);
     }
@@ -3095,7 +3175,7 @@ function doPost(e) {
               opening,
               purchased,
               sold > 0 ? sold : '',
-              '=IF(AND(C' + r + '="",D' + r + '="",E' + r + '=""),"",N(C' + r + ')+N(D' + r + ')-N(E' + r + '))',
+              '=IF(AND(C' + r + '="",D' + r + '="",E' + r + '=""),0,MAX(0,N(C' + r + ')+N(D' + r + ')-N(E' + r + ')))',
               cost > 0 ? cost : '',
               price > 0 ? price : '',
               '=IF(N(G' + r + ')>0,N(H' + r + ')-N(G' + r + '),"")',
@@ -4128,7 +4208,7 @@ function getWebhookUrlFromQuery() {
   }
 }
 
-const APP_VERSION = 'v2.6.3';
+const APP_VERSION = 'v2.6.6';
 const APP_UPDATED_AT = '22/12/2026';
 
 function openSettingsModal() {
@@ -4341,6 +4421,13 @@ function confirmPartialPaySelection() {
 // ============================================================
 // สต๊อกสินค้า (อ้างอิงตาราง บ่อตกปลา สาย4 ฟิชชิ่ง) + ซิงก์อัตโนมัติ
 // ============================================================
+function getProductRemainingStock(p) {
+  const opening = Math.max(0, Number(p?.openingStock) || 0);
+  const purchased = Math.max(0, Number(p?.purchasedStock) || 0);
+  const sold = Math.max(0, Number(p?.soldQty) || 0);
+  return Math.max(0, opening + purchased - sold);
+}
+
 function ensureStockDailyRollover() {
   if (!appState || !Array.isArray(appState.products)) return false;
   const today = getTodayDateStr();
@@ -4355,7 +4442,7 @@ function ensureStockDailyRollover() {
     const opening = Number(p.openingStock) || 0;
     const purchased = Number(p.purchasedStock) || 0;
     const sold = Number(p.soldQty) || 0;
-    const remain = opening + purchased - sold;
+    const remain = Math.max(0, opening + purchased - sold);
     p.openingStock = remain;
     p.purchasedStock = 0;
     p.soldQty = 0;
@@ -4381,7 +4468,7 @@ function renderStockTable() {
     const opening = Number(p.openingStock) || 0;
     const purchased = Number(p.purchasedStock) || 0;
     const sold = Number(p.soldQty) || 0;
-    const remain = opening + purchased - sold;
+    const remain = getProductRemainingStock(p);
     const cost = Number(p.cost) || 0;
     const price = Number(p.price) || 0;
     const unitProfit = cost > 0 ? round2(price - cost) : null;
@@ -4406,7 +4493,7 @@ function renderStockTable() {
           <input type="number" step="1" value="${purchased || ''}" onchange="updateStockField('${p.id}', 'purchasedStock', this.value)" class="w-14 px-1.5 py-1 rounded border border-slate-200 text-center text-xs tabular-nums" placeholder="0" />
         </td>
         <td class="px-2 py-1.5 border-r border-slate-200 text-center font-bold text-sky-700 tabular-nums">${sold || ''}</td>
-        <td class="px-2 py-1.5 border-r border-slate-200 text-center font-extrabold ${remain < 0 ? 'text-rose-600' : 'text-slate-900'} tabular-nums">${(opening || purchased || sold) ? remain : ''}</td>
+        <td class="px-2 py-1.5 border-r border-slate-200 text-center font-extrabold ${remain <= 0 ? 'text-rose-600' : 'text-slate-900'} tabular-nums whitespace-nowrap">${remain <= 0 ? 'สินค้าหมด' : remain}</td>
         <td class="px-1.5 py-1 border-r border-slate-200 text-right">
           <input type="number" step="0.01" min="0" value="${cost > 0 ? cost : ''}" onchange="updateStockField('${p.id}', 'cost', this.value)" class="w-20 px-1.5 py-1 rounded border border-slate-200 text-right text-xs tabular-nums" placeholder="0.00" />
         </td>
@@ -4555,6 +4642,9 @@ async function syncStockSheetToGoogle(manual = false) {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
     if (!json.ok) throw new Error(json.error || 'ซิงก์สต๊อกไม่สำเร็จ');
+    if (json.sheetName !== 'สต๊อกสินค้า') {
+      throw new Error('Apps Script เวอร์ชันที่ Deploy อยู่ยังไม่รองรับ sync_stock กรุณานำ Code.gs ล่าสุดไป Deploy เป็น New version');
+    }
     if (statusEl) statusEl.textContent = `ซิงก์ชีท "สต๊อกสินค้า" ล่าสุด ${formatTimeTH(json.syncedAt || new Date().toISOString())} น. (${json.count} รายการ)`;
     if (manual) showToast(`ซิงก์ชีท "สต๊อกสินค้า" เรียบร้อย (${json.count} รายการ)`);
     return true;
@@ -4577,7 +4667,10 @@ async function loadStockSheetFromGoogle(manual = false) {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
     if (!json.ok) throw new Error(json.error || 'ดึงข้อมูลสต๊อกไม่สำเร็จ');
-    const items = Array.isArray(json.items) ? json.items : [];
+    if (!Array.isArray(json.items)) {
+      throw new Error('Apps Script เวอร์ชันที่ Deploy อยู่ยังไม่รองรับ load_stock กรุณานำ Code.gs ล่าสุดไป Deploy เป็น New version');
+    }
+    const items = json.items;
     if (!items.length) {
       if (manual) showToast('ยังไม่มีข้อมูลในชีท "สต๊อกสินค้า"');
       return false;
@@ -4619,8 +4712,38 @@ async function loadStockSheetFromGoogle(manual = false) {
   }
 }
 
+function migrateUnpaidPaidBillsBackToActive() {
+  if (!appState || !Array.isArray(appState.paidBills)) return 0;
+  const stuck = [];
+  const keep = [];
+  appState.paidBills.forEach((b) => {
+    if (b && (b.paymentMethod === 'unpaid' || b.isUnpaid === true)) {
+      stuck.push({
+        ...b,
+        type: b.isWalkin ? 'unassigned' : (b.type || 'unassigned'),
+        isUnassigned: b.isWalkin ? true : Boolean(b.isUnassigned),
+        isUnpaid: false,
+        openedAt: b.openedAt || b.paidAt || new Date().toISOString(),
+        rods: (b.rods || []).map((r) => ({ ...r, paidQty: Number(r.paidQty) || 0, paid: Boolean(r.paid) })),
+        orders: (b.orders || []).map((o) => ({ ...o, paidQty: Number(o.paidQty) || 0, paid: Boolean(o.paid) })),
+        paymentLogs: (b.paymentLogs || []).filter((l) => l && !l.isUnpaid && l.paymentMethod !== 'unpaid')
+      });
+    } else {
+      keep.push(b);
+    }
+  });
+  if (stuck.length > 0) {
+    appState.paidBills = keep;
+    appState.activeBills = [...stuck, ...(appState.activeBills || [])];
+    if (!selectedBillId && appState.activeBills[0]) selectedBillId = appState.activeBills[0].id;
+    saveState();
+  }
+  return stuck.length;
+}
+
 function initApp() {
   appState = loadState();
+  migrateUnpaidPaidBillsBackToActive();
   const queryWebhook = getWebhookUrlFromQuery();
   if (queryWebhook && queryWebhook !== appState.settings.webhookUrl) {
     appState.settings.webhookUrl = queryWebhook;
