@@ -2337,8 +2337,46 @@ function getClosePondPayload(dateStr) {
   };
 }
 
+function selectClosePondDate(dateStr) {
+  const input = document.getElementById('cp-date');
+  if (!input || !dateStr) return;
+  input.value = dateStr;
+  document.getElementById('cp-status-banner')?.classList.add('hidden');
+  renderClosePondSummary();
+}
+
+function renderClosePondPendingDatesBanner(selectedDate) {
+  const banner = document.getElementById('cp-pending-dates-banner');
+  if (!banner) return;
+  const byDate = {};
+  (appState.paidBills || []).forEach((b) => {
+    const d = toLocalDateStr(b.paidAt);
+    if (!d || d === selectedDate) return;
+    if (!byDate[d]) byDate[d] = { count: 0, total: 0 };
+    byDate[d].count += 1;
+    byDate[d].total = round2(byDate[d].total + (Number(b.grandTotal) || 0));
+  });
+  const pendingDates = Object.keys(byDate).sort();
+  if (pendingDates.length === 0) {
+    banner.innerHTML = '';
+    banner.classList.add('hidden');
+    return;
+  }
+  banner.innerHTML = `
+    <p class="font-bold">⚠️ พบบิลที่ชำระแล้วค้างส่งจากวันที่อื่น</p>
+    <div class="flex flex-wrap gap-2">
+      ${pendingDates.map((d) => {
+        const info = byDate[d];
+        return `<button type="button" onclick="selectClosePondDate('${escapeHtml(d)}')" class="min-h-[42px] px-3.5 py-2 rounded-xl bg-white hover:bg-amber-100 border border-amber-400 text-amber-900 text-xs font-bold cursor-pointer transition">สลับไปวันที่ ${escapeHtml(d)} (${info.count} บิล • ${formatCurrency(info.total)})</button>`;
+      }).join('')}
+    </div>
+  `;
+  banner.classList.remove('hidden');
+}
+
 function renderClosePondSummary() {
   const dateStr = document.getElementById('cp-date').value || getTodayDateStr();
+  renderClosePondPendingDatesBanner(dateStr);
   const { summary } = getClosePondPayload(dateStr);
   document.getElementById('cp-summary-grid').innerHTML = `
     <div class="rounded-xl bg-slate-50 border p-3"><p class="text-[11px] text-slate-500">จำนวนบิล</p><p class="text-lg font-extrabold">${summary.billCount}</p></div>
@@ -3687,7 +3725,7 @@ function getWebhookUrlFromQuery() {
   }
 }
 
-const APP_VERSION = 'v2.5.0';
+const APP_VERSION = 'v2.5.1';
 const APP_UPDATED_AT = '22/12/2026';
 
 function openSettingsModal() {
