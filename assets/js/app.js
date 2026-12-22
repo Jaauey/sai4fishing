@@ -318,6 +318,7 @@ async function loadStateFromDrive(manual = false) {
     renderExpenses();
     renderCatalog();
     updateDriveSyncStatus(`Drive: โหลดแล้ว ${formatTimeTH(json.savedAt || new Date().toISOString())}`, 'ok');
+    loadTodayKpiFromSheet(false);
     if (manual) showToast('ดึงข้อมูลจาก Google Drive เรียบร้อย');
     return true;
   } catch (e) {
@@ -496,6 +497,55 @@ function switchTab(tab) {
   if (tab === 'catalog') renderCatalog();
 }
 
+let sheetTodayKpi = null;
+let isSheetKpiLoading = false;
+
+function updateKpiSyncLabel(text, tone = 'muted') {
+  const el = document.getElementById('kpi-sheet-sync-status');
+  if (!el) return;
+  el.textContent = text;
+  el.className = 'text-[11px] font-medium ' + (
+    tone === 'ok' ? 'text-emerald-700' :
+    tone === 'error' ? 'text-rose-600' :
+    tone === 'busy' ? 'text-sky-700' : 'text-slate-500'
+  );
+}
+
+async function loadTodayKpiFromSheet(manual = false) {
+  const url = (appState?.settings?.webhookUrl || '').trim();
+  if (!url) {
+    sheetTodayKpi = null;
+    updateKpiSyncLabel('KPI: ข้อมูลในเครื่อง (ยังไม่ได้เชื่อม Sheet)', 'muted');
+    if (manual) showToast('กรุณาตั้งค่าลิงก์ Google Apps Script ก่อน', 'error');
+    return false;
+  }
+  if (isSheetKpiLoading) return false;
+  isSheetKpiLoading = true;
+  updateKpiSyncLabel('KPI: กำลังดึงยอดจาก Google Sheet...', 'busy');
+  try {
+    const today = getTodayDateStr();
+    const res = await fetch(url, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'daily_kpi', date: today })
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    if (!json.ok || !json.date) throw new Error(json.error || 'ดึงยอด KPI จากชีทไม่สำเร็จ');
+    sheetTodayKpi = json;
+    renderHeaderAndKPIs();
+    updateKpiSyncLabel(`KPI ซิงก์จากชีทแล้ว (${formatTimeTH(json.fetchedAt || new Date().toISOString())})`, 'ok');
+    if (manual) showToast('ซิงก์ยอด KPI จาก Google Sheet เรียบร้อย');
+    return true;
+  } catch (e) {
+    console.error(e);
+    updateKpiSyncLabel('KPI: ใช้ข้อมูลในเครื่องชั่วคราว (ยังดึงชีทไม่ได้)', 'error');
+    if (manual) showToast('ซิงก์ KPI จากชีทไม่สำเร็จ: ' + e.message, 'error');
+    return false;
+  } finally {
+    isSheetKpiLoading = false;
+  }
+}
+
 function renderHeaderAndKPIs() {
   document.getElementById('header-pond-name').textContent = appState.settings.pondName || 'บ่อตกปลา';
   const activeBills = appState.activeBills || [];
@@ -513,8 +563,23 @@ function renderHeaderAndKPIs() {
     if (b.isUnassigned || b.type === 'unassigned') unassignedCount++;
   });
 
-  const todaySales = round2(paidBills.filter((b) => toLocalDateStr(b.paidAt) === today).reduce((s, b) => s + (Number(b.grandTotal) || 0), 0));
-  const todayExpenses = round2(expenses.filter((e) => e.date === today).reduce((s, e) => s + (Number(e.amount) || 0), 0));
+  let todaySales = 0;
+  let todayExpenses = 0;
+  if (sheetTodayKpi && sheetTodayKpi.date === today) {
+    const sheetBillIds = new Set((sheetTodayKpi.billIds || []).map((id) => String(id || '').trim()).filter(Boolean));
+    const sheetExpIds = new Set((sheetTodayKpi.expenseIds || []).map((id) => String(id || '').trim()).filter(Boolean));
+    const localUnsyncedSales = paidBills
+      .filter((b) => toLocalDateStr(b.paidAt) === today && (!b.id || !sheetBillIds.has(String(b.id).trim())))
+      .reduce((s, b) => s + (Number(b.grandTotal) || 0), 0);
+    const localUnsyncedExpenses = expenses
+      .filter((e) => e.date === today && !e.synced && (!e.id || !sheetExpIds.has(String(e.id).trim())))
+      .reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    todaySales = round2((Number(sheetTodayKpi.totalSales) || 0) + localUnsyncedSales);
+    todayExpenses = round2((Number(sheetTodayKpi.totalExpenses) || 0) + localUnsyncedExpenses);
+  } else {
+    todaySales = round2(paidBills.filter((b) => toLocalDateStr(b.paidAt) === today).reduce((s, b) => s + (Number(b.grandTotal) || 0), 0));
+    todayExpenses = round2(expenses.filter((e) => e.date === today).reduce((s, e) => s + (Number(e.amount) || 0), 0));
+  }
   const pendingExpenses = expenses.filter((e) => !e.synced).length;
 
   document.getElementById('badge-active-bills').textContent = String(activeBills.length);
@@ -2478,6 +2543,7 @@ async function handleClosePondSendClick() {
     renderHeaderAndKPIs();
     renderHistory();
     renderClosePondSummary();
+    loadTodayKpiFromSheet(false);
     setClosePondStatus(`ส่งเข้า Google Sheet เรียบร้อย และลบบิลที่บันทึกแล้ว ${deletedCount} บิล`);
   } catch (e) {
     setClosePondStatus('ส่งไม่สำเร็จ: ' + e.message, true);
@@ -2819,6 +2885,74 @@ function doPost(e) {
       return ContentService.createTextOutput(JSON.stringify({ ok: true, found: true, state: parsed, fileUrl: file.getUrl(), savedAt: file.getLastUpdated().toISOString() })).setMimeType(ContentService.MimeType.JSON);
     }
     const ss = SpreadsheetApp.getActiveSpreadsheet();
+
+    if (action === 'daily_kpi') {
+      const round2_ = function(n) { return Math.round((Number(n) || 0) * 100) / 100; };
+      const targetDate = normalizeDateKey_(data.date || '') || Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd');
+      const billsSheet = ss.getSheetByName('รายละเอียดบิล');
+      const expSheetRef = ss.getSheetByName('บันทึกรายจ่าย');
+      let totalSales = 0;
+      let totalCost = 0;
+      let billCount = 0;
+      const billIds = [];
+      const seenBillIds = {};
+
+      if (billsSheet && billsSheet.getLastRow() > 1) {
+        const bRows = billsSheet.getRange(2, 1, billsSheet.getLastRow() - 1, 13).getValues();
+        bRows.forEach(function(r) {
+          if (normalizeDateKey_(r[1]) !== targetDate) return;
+          const bId = String(r[0] || '').trim();
+          if (bId && seenBillIds[bId]) return;
+          if (bId) {
+            seenBillIds[bId] = true;
+            billIds.push(bId);
+          }
+          billCount += 1;
+          totalSales += Number(r[11]) || 0;
+          totalCost += Number(r[12]) || 0;
+        });
+      }
+
+      let totalExpenses = 0;
+      let expenseCount = 0;
+      const expenseIds = [];
+      const seenExpIds = {};
+
+      if (expSheetRef && expSheetRef.getLastRow() > 1) {
+        const eRows = expSheetRef.getRange(2, 1, expSheetRef.getLastRow() - 1, 5).getValues();
+        eRows.forEach(function(er) {
+          if (normalizeDateKey_(er[1]) !== targetDate) return;
+          const eId = String(er[0] || '').trim();
+          if (eId && seenExpIds[eId]) return;
+          if (eId) {
+            seenExpIds[eId] = true;
+            expenseIds.push(eId);
+          }
+          expenseCount += 1;
+          totalExpenses += Number(er[4]) || 0;
+        });
+      }
+
+      totalSales = round2_(totalSales);
+      totalCost = round2_(totalCost);
+      totalExpenses = round2_(totalExpenses);
+      const netCash = round2_(totalSales - totalExpenses);
+      const netProfit = round2_(totalSales - totalCost - totalExpenses);
+      return ContentService.createTextOutput(JSON.stringify({
+        ok: true,
+        date: targetDate,
+        billCount: billCount,
+        totalSales: totalSales,
+        totalCost: totalCost,
+        expenseCount: expenseCount,
+        totalExpenses: totalExpenses,
+        netCash: netCash,
+        netProfit: netProfit,
+        billIds: billIds,
+        expenseIds: expenseIds,
+        fetchedAt: new Date().toISOString()
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
 
     if (action === 'load_history') {
       const targetDate = normalizeDateKey_(data.date || '');
@@ -3184,6 +3318,7 @@ async function syncExpenseToSheet(expId) {
     saveState();
     renderHeaderAndKPIs();
     renderExpenses();
+    loadTodayKpiFromSheet(false);
     showToast(json.duplicate ? 'รายการนี้ถูกซิงก์ไปแล้ว' : 'ซิงก์รายจ่าย & ภาพบิลเข้า Google Sheet แล้ว');
     return true;
   } catch (e) {
@@ -3725,7 +3860,7 @@ function getWebhookUrlFromQuery() {
   }
 }
 
-const APP_VERSION = 'v2.5.1';
+const APP_VERSION = 'v2.5.2';
 const APP_UPDATED_AT = '22/12/2026';
 
 function openSettingsModal() {
@@ -3818,12 +3953,15 @@ function initApp() {
   setInterval(updateLiveClock, 30000);
   if (appState.settings.webhookUrl) {
     loadStateFromDrive(false);
+    loadTodayKpiFromSheet(false);
   } else {
     updateDriveSyncStatus('Drive: ยังไม่ได้เชื่อม', 'muted');
+    updateKpiSyncLabel('KPI: ข้อมูลในเครื่อง (ยังไม่ได้เชื่อม Sheet)', 'muted');
   }
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && appState?.settings?.webhookUrl && !isDriveSyncing) {
       loadStateFromDrive(false);
+      loadTodayKpiFromSheet(false);
     }
   });
 }
