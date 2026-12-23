@@ -86,6 +86,11 @@ function getTodayDateStr() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+function getYesterdayDateStr() {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 function toLocalDateStr(iso) {
   const d = new Date(iso || Date.now());
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -2942,7 +2947,7 @@ async function loadHistoryFromSheet() {
 }
 
 function clearHistoryFilters() {
-  document.getElementById('history-date-filter').value = '';
+  document.getElementById('history-date-filter').value = getYesterdayDateStr();
   document.getElementById('history-payment-filter').value = 'all';
   document.getElementById('history-search-input').value = '';
   clearSheetHistoryView();
@@ -3213,7 +3218,7 @@ function clearClosePondHistory() {
 
 // ปิดบ่อตกปลา & Google Apps Script
 function openClosePondModal() {
-  document.getElementById('cp-date').value = getTodayDateStr();
+  document.getElementById('cp-date').value = getYesterdayDateStr();
   document.getElementById('cp-webhook-url').value = appState.settings.webhookUrl || '';
   document.getElementById('cp-status-banner').classList.add('hidden');
   renderClosePondSummary();
@@ -3930,13 +3935,30 @@ function recalcDailySummary_(ss, dateVal) {
     ? summarySheet.getRange(2, 1, summarySheet.getLastRow() - 1, 1).getValues().flat().map(normalizeDateKey_)
     : [];
   const matchIdx = existingDates.findIndex(function(d) { return d === dKey; });
-  const summaryRow = [dKey, rBillCount, rTotalRods, rTotalFishKg, rCash, rTransfer, rOther, rTotalSales, rTotalCost, rGrossProfit, rExpenses, rNetProfit];
+  let targetRow = -1;
   if (matchIdx >= 0) {
-    summarySheet.getRange(matchIdx + 2, 1).setNumberFormat('@');
-    summarySheet.getRange(matchIdx + 2, 1, 1, summaryRow.length).setValues([summaryRow]);
+    targetRow = matchIdx + 2;
   } else {
-    summarySheet.appendRow(summaryRow);
-    summarySheet.getRange(summarySheet.getLastRow(), 1).setNumberFormat('@');
+    const emptyIdx = existingDates.findIndex(function(d) { return !d; });
+    targetRow = emptyIdx >= 0 ? (emptyIdx + 2) : (summarySheet.getLastRow() + 1);
+  }
+  summarySheet.getRange(targetRow, 1).setNumberFormat('@').setValue(dKey);
+  const existingFormulaB = String(summarySheet.getRange(targetRow, 2).getFormula() || '');
+  if (!existingFormulaB) {
+    const formulaRow = [
+      '=IF(A' + targetRow + '="","",COUNTIF(\\'รายละเอียดบิล\\'!$B$2:$B,A' + targetRow + '))',
+      '=IF(A' + targetRow + '="","",IFERROR(SUMPRODUCT((\\'รายละเอียดบิล\\'!$B$2:$B=A' + targetRow + ')*(\\'รายละเอียดบิล\\'!$G$2:$G<>"ไม่เปิดบิล/ชั่งปลาออก")*VALUE(IFERROR(REGEXEXTRACT(\\'รายละเอียดบิล\\'!$H$2:$H,"x(\\\\d+)"),0))),0))',
+      '=IF(A' + targetRow + '="","",SUMIF(\\'รายละเอียดบิล\\'!$B$2:$B,A' + targetRow + ',\\'รายละเอียดบิล\\'!$J$2:$J))',
+      '=IF(A' + targetRow + '="","",SUMIFS(\\'ประวัติชำระและสลิป\\'!$H$2:$H,\\'ประวัติชำระและสลิป\\'!$B$2:$B,A' + targetRow + ',\\'ประวัติชำระและสลิป\\'!$G$2:$G,"*เงินสด*"))',
+      '=IF(A' + targetRow + '="","",SUMIFS(\\'ประวัติชำระและสลิป\\'!$H$2:$H,\\'ประวัติชำระและสลิป\\'!$B$2:$B,A' + targetRow + ',\\'ประวัติชำระและสลิป\\'!$G$2:$G,"*โอน*"))',
+      '=IF(A' + targetRow + '="","",SUMIFS(\\'ประวัติชำระและสลิป\\'!$H$2:$H,\\'ประวัติชำระและสลิป\\'!$B$2:$B,A' + targetRow + ',\\'ประวัติชำระและสลิป\\'!$G$2:$G,"<>*เงินสด*",\\'ประวัติชำระและสลิป\\'!$G$2:$G,"<>*โอน*",\\'ประวัติชำระและสลิป\\'!$G$2:$G,"<>"))',
+      '=IF(A' + targetRow + '="","",SUMIF(\\'รายละเอียดบิล\\'!$B$2:$B,A' + targetRow + ',\\'รายละเอียดบิล\\'!$M$2:$M))',
+      '=IF(A' + targetRow + '="","",SUMIF(\\'รายละเอียดบิล\\'!$B$2:$B,A' + targetRow + ',\\'รายละเอียดบิล\\'!$N$2:$N))',
+      '=IF(A' + targetRow + '="","",H' + targetRow + '-I' + targetRow + ')',
+      '=IF(A' + targetRow + '="","",SUMIF(\\'บันทึกรายจ่าย\\'!$B$2:$B,A' + targetRow + ',\\'บันทึกรายจ่าย\\'!$F$2:$F))',
+      '=IF(A' + targetRow + '="","",J' + targetRow + '-K' + targetRow + ')'
+    ];
+    summarySheet.getRange(targetRow, 2, 1, formulaRow.length).setFormulas([formulaRow]);
   }
   formatSheetAsTable_(summarySheet, summaryHeaders, { headerBg: '#14532d', weightCols: [4], currencyCols: [5, 6, 7, 8, 9, 10, 11, 12] });
   return { date: dKey, billCount: rBillCount, totalRods: rTotalRods, totalFishKg: rTotalFishKg, cash: rCash, transfer: rTransfer, other: rOther, totalSales: rTotalSales, totalCost: rTotalCost, grossProfit: rGrossProfit, totalExpenses: rExpenses, netProfit: rNetProfit };
@@ -4806,7 +4828,7 @@ function doPost(e) {
 // รายจ่าย & เติมสต๊อก
 function openExpenseModal() {
   renderExpenseCategoryOptions();
-  document.getElementById('exp-date').value = getTodayDateStr();
+  document.getElementById('exp-date').value = getYesterdayDateStr();
   document.getElementById('exp-title').value = '';
   document.getElementById('exp-amount').value = '';
   document.getElementById('exp-note').value = '';
@@ -6880,3 +6902,11 @@ function deleteActivityLog(logId) {
     true
   );
 }
+
+document.addEventListener('DOMContentLoaded', () => {
+  const y = getYesterdayDateStr();
+  ['history-date-filter', 'stock-date-filter', 'act-date-filter', 'cp-date', 'exp-date'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el && !el.value) el.value = y;
+  });
+});
