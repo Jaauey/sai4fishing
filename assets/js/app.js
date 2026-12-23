@@ -251,10 +251,7 @@ async function syncStateToDrive(manual = false) {
   isDriveSyncing = true;
   updateDriveSyncStatus('Drive: กำลังบันทึก...', 'busy');
   try {
-    const res = await fetch(url, {
-      method: 'POST',
-      body: JSON.stringify({ action: 'save_state', state: buildSyncableState() })
-    });
+    const res = await apiPost(url, { action: 'save_state', state: buildSyncableState() });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
     if (!json.ok) throw new Error(json.error || 'บันทึกไม่สำเร็จ');
@@ -282,13 +279,10 @@ async function loadStateFromDrive(manual = false) {
   isDriveSyncing = true;
   updateDriveSyncStatus('Drive: กำลังดึงข้อมูล...', 'busy');
   try {
-    const res = await fetch(url, {
-      method: 'POST',
-      body: JSON.stringify({ action: 'load_state' })
-    });
+    const res = await apiPost(url, { action: 'load_state' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
-    if (!json.ok) throw new Error(json.error || 'โหลดข้อมูลไม่สำเร็จ');
+    if (!json.ok) { handleApiUnauthorizedIfNeeded(json); throw new Error(json.error || 'โหลดข้อมูลไม่สำเร็จ'); }
     if (!json.found || !json.state) {
       updateDriveSyncStatus('Drive: ยังไม่มีไฟล์สำรอง', 'muted');
       if (manual) showToast('ยังไม่มีไฟล์สำรองบน Drive (กด "บันทึกลง Drive" เพื่อเริ่มสร้าง)');
@@ -529,13 +523,10 @@ async function loadTodayKpiFromSheet(manual = false) {
   updateKpiSyncLabel('KPI: กำลังดึงยอดจาก Google Sheet...', 'busy');
   try {
     const today = getTodayDateStr();
-    const res = await fetch(url, {
-      method: 'POST',
-      body: JSON.stringify({ action: 'daily_kpi', date: today })
-    });
+    const res = await apiPost(url, { action: 'daily_kpi', date: today });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
-    if (!json.ok || !json.date) throw new Error(json.error || 'ดึงยอด KPI จากชีทไม่สำเร็จ');
+    if (!json.ok || !json.date) { handleApiUnauthorizedIfNeeded(json); throw new Error(json.error || 'ดึงยอด KPI จากชีทไม่สำเร็จ'); }
     sheetTodayKpi = json;
     renderHeaderAndKPIs();
     if (typeof renderExpenses === 'function') renderExpenses();
@@ -2717,13 +2708,10 @@ async function loadHistoryFromSheet() {
     btn.textContent = 'กำลังดึงข้อมูล...';
   }
   try {
-    const res = await fetch(url, {
-      method: 'POST',
-      body: JSON.stringify({ action: 'load_history', date: dateQ })
-    });
+    const res = await apiPost(url, { action: 'load_history', date: dateQ });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
-    if (!json.ok) throw new Error(json.error || 'ดึงข้อมูลไม่สำเร็จ');
+    if (!json.ok) { handleApiUnauthorizedIfNeeded(json); throw new Error(json.error || 'ดึงข้อมูลไม่สำเร็จ'); }
     sheetHistoryBills = (Array.isArray(json.bills) ? json.bills : []).map(normalizeSheetBillRow);
     sheetHistorySummary = (Array.isArray(json.summaries) && json.summaries.length > 0) ? json.summaries[0] : null;
     sheetHistoryDate = dateQ;
@@ -3148,7 +3136,7 @@ async function testWebhookConnection() {
   const url = (document.getElementById('cp-webhook-url').value || '').trim();
   if (!url) { setClosePondStatus('กรุณากรอกลิงก์ Web App ก่อน', true); return; }
   try {
-    const res = await fetch(url, { method: 'POST', body: JSON.stringify({ action: 'ping' }) });
+    const res = await apiPost(url, { action: 'ping' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
     setClosePondStatus(json.ok ? 'เชื่อมต่อ Google Sheet สำเร็จ!' : (json.error || 'การเชื่อมต่อผิดพลาด'), !json.ok);
@@ -3205,7 +3193,7 @@ async function handleClosePondSendClick() {
     }
     if (generatedAny) saveState(true);
     const finalPayload = getClosePondPayload(dateStr);
-    const res = await fetch(url, { method: 'POST', body: JSON.stringify(finalPayload) });
+    const res = await apiPost(url, finalPayload);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
     if (!json.ok) throw new Error(json.error || 'บันทึกไม่สำเร็จ');
@@ -3328,6 +3316,17 @@ function toDriveThumbnailUrl_(raw) {
   const m2 = s.match(new RegExp('[?&]id=([^&#]+)'));
   const id = (m && m[1]) ? m[1] : ((m2 && m2[1]) ? m2[1] : '');
   return id ? ('https://drive.google.com/thumbnail?id=' + id + '&sz=w600') : s;
+}
+
+function timingSafeEqual_(a, b) {
+  const sa = String(a || '');
+  const sb = String(b || '');
+  const len = Math.max(sa.length, sb.length);
+  let diff = sa.length ^ sb.length;
+  for (let i = 0; i < len; i++) {
+    diff |= (sa.charCodeAt(i) || 0) ^ (sb.charCodeAt(i) || 0);
+  }
+  return diff === 0;
 }
 
 function safeCell_(val) {
@@ -3675,8 +3674,26 @@ function doPost(e) {
     if (action !== 'ping' && action !== 'close_pond' && action !== 'save_state' && action !== 'load_state' && action !== 'upload_image' && action !== 'daily_kpi' && action !== 'sync_stock' && action !== 'load_stock' && action !== 'load_history' && action !== 'expense') {
       return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'ไม่รองรับคำสั่ง: ' + action })).setMimeType(ContentService.MimeType.JSON);
     }
+    const expectedToken = String(PropertiesService.getScriptProperties().getProperty('API_TOKEN') || '').trim();
     if (action === 'ping') {
-      return ContentService.createTextOutput(JSON.stringify({ ok: true, message: 'pong' })).setMimeType(ContentService.MimeType.JSON);
+      const providedPing = String(data.token || '').trim();
+      const tokenValid = !expectedToken || (!!providedPing && timingSafeEqual_(providedPing, expectedToken));
+      return ContentService.createTextOutput(JSON.stringify({
+        ok: true,
+        message: 'pong',
+        tokenRequired: !!expectedToken,
+        tokenValid: tokenValid
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+    if (expectedToken) {
+      const providedToken = String(data.token || '').trim();
+      if (!providedToken || !timingSafeEqual_(providedToken, expectedToken)) {
+        return ContentService.createTextOutput(JSON.stringify({
+          ok: false,
+          code: 'UNAUTHORIZED',
+          error: 'รหัส API Token ไม่ถูกต้องหรือยังไม่ได้ตั้งค่าในเครื่องนี้'
+        })).setMimeType(ContentService.MimeType.JSON);
+      }
     }
 
     const APP_ROOT_FOLDER_ID = '1kTfL7rUI8XGrpx_6mdfOjalxhaK0-Ql9';
@@ -4450,9 +4467,7 @@ async function syncExpenseToSheet(expId) {
   if (inFlightExpenseSyncIds.has(expId)) return false;
   inFlightExpenseSyncIds.add(expId);
   try {
-    const res = await fetch(url, {
-      method: 'POST',
-      body: JSON.stringify({
+    const res = await apiPost(url, {
         action: 'expense',
         expense: {
           id: exp.id,
@@ -4465,7 +4480,6 @@ async function syncExpenseToSheet(expId) {
           imageBase64: exp.imageDataUrl,
           imageMimeType: exp.imageMimeType
         }
-      })
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
@@ -4749,15 +4763,12 @@ function setProductImgStatus(msg, isError = false) {
 async function uploadImageDataUrlToDrive(dataUrl, fileName, folderName) {
   const url = (appState?.settings?.webhookUrl || '').trim();
   if (!url || !String(dataUrl || '').startsWith('data:image/')) return null;
-  const res = await fetch(url, {
-    method: 'POST',
-    body: JSON.stringify({
+  const res = await apiPost(url, {
       action: 'upload_image',
       imageBase64: dataUrl,
       imageMimeType: 'image/jpeg',
       fileName,
       folderName
-    })
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const json = await res.json();
@@ -5000,6 +5011,8 @@ function setSettingsWebhookStatus(msg, isError = false) {
 
 async function testSettingsWebhook() {
   const url = (document.getElementById('set-webhook-url')?.value || '').trim();
+  const tokInput = document.getElementById('set-api-token');
+  if (tokInput) setLocalApiToken(tokInput.value);
   if (!url) {
     setSettingsWebhookStatus('กรุณากรอกลิงก์ Google Apps Script (Web App URL) ก่อนทดสอบ', true);
     return;
@@ -5010,10 +5023,13 @@ async function testSettingsWebhook() {
     btn.textContent = 'กำลังทดสอบการเชื่อมต่อ...';
   }
   try {
-    const res = await fetch(url, { method: 'POST', body: JSON.stringify({ action: 'ping' }) });
+    const res = await apiPost(url, { action: 'ping' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
-    setSettingsWebhookStatus(json.ok ? '✅ เชื่อมต่อ Google Apps Script และ Google Sheet สำเร็จ!' : (json.error || 'การเชื่อมต่อผิดพลาด'), !json.ok);
+    const tokMsg = json.tokenRequired
+      ? (json.tokenValid ? ' (API Token ถูกต้อง ✅)' : ' (แต่ API Token ไม่ถูกต้องหรือยังไม่ได้กรอก ❌)')
+      : ' (ยังไม่ได้เปิดใช้ API_TOKEN ใน Script Properties)';
+    setSettingsWebhookStatus(json.ok ? `✅ เชื่อมต่อสำเร็จ!${tokMsg}` : (json.error || 'การเชื่อมต่อผิดพลาด'), !json.ok || (json.tokenRequired && !json.tokenValid));
   } catch (e) {
     setSettingsWebhookStatus('เชื่อมต่อไม่สำเร็จ: ' + e.message, true);
   } finally {
@@ -5059,6 +5075,163 @@ function fallbackCopyText(text) {
   if (ta.parentNode) ta.parentNode.removeChild(ta);
 }
 
+const API_TOKEN_STORAGE_KEY = 'sai4_api_token';
+
+function getLocalApiToken() {
+  try {
+    return (localStorage.getItem(API_TOKEN_STORAGE_KEY) || '').trim();
+  } catch (_) {
+    return '';
+  }
+}
+
+function setLocalApiToken(val) {
+  try {
+    const clean = String(val || '').trim();
+    if (clean) localStorage.setItem(API_TOKEN_STORAGE_KEY, clean);
+    else localStorage.removeItem(API_TOKEN_STORAGE_KEY);
+  } catch (_) {}
+}
+
+function toggleApiTokenVisibility() {
+  const el = document.getElementById('set-api-token');
+  const btn = document.getElementById('set-api-token-toggle');
+  if (!el) return;
+  const show = el.type === 'password';
+  el.type = show ? 'text' : 'password';
+  if (btn) btn.textContent = show ? '🙈' : '👁️';
+}
+
+function apiPost(url, payload) {
+  const token = getLocalApiToken();
+  const bodyObj = (payload && typeof payload === 'object') ? { ...payload } : {};
+  if (token) bodyObj.token = token;
+  return fetch(url, {
+    method: 'POST',
+    body: JSON.stringify(bodyObj)
+  });
+}
+
+let apiTokenPromptOpen = false;
+let apiTokenPromptDismissed = false;
+
+function setApiTokenPromptStatus(msg, isError = false) {
+  const el = document.getElementById('atp-status');
+  if (!el) return;
+  if (!msg) {
+    el.classList.add('hidden');
+    el.textContent = '';
+    return;
+  }
+  el.textContent = msg;
+  el.className = `rounded-xl p-2.5 text-xs font-bold ${isError ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}`;
+}
+
+function openApiTokenPromptModal(reasonText = '') {
+  const modal = document.getElementById('modal-api-token-prompt');
+  if (!modal || apiTokenPromptOpen) return;
+  apiTokenPromptOpen = true;
+  const reasonEl = document.getElementById('atp-reason');
+  if (reasonEl && reasonText) reasonEl.textContent = reasonText;
+  const inp = document.getElementById('atp-input');
+  if (inp) {
+    inp.type = 'password';
+    inp.value = getLocalApiToken();
+  }
+  const tog = document.getElementById('atp-toggle-btn');
+  if (tog) tog.textContent = '👁️';
+  setApiTokenPromptStatus('');
+  openModal('modal-api-token-prompt');
+  setTimeout(() => { try { inp?.focus(); } catch (_) {} }, 120);
+}
+
+function dismissApiTokenPrompt() {
+  apiTokenPromptOpen = false;
+  apiTokenPromptDismissed = true;
+  closeModal('modal-api-token-prompt');
+}
+
+function toggleApiTokenPromptVisibility() {
+  const el = document.getElementById('atp-input');
+  const btn = document.getElementById('atp-toggle-btn');
+  if (!el) return;
+  const show = el.type === 'password';
+  el.type = show ? 'text' : 'password';
+  if (btn) btn.textContent = show ? '🙈' : '👁️';
+}
+
+function handleApiUnauthorizedIfNeeded(json) {
+  if (json && json.code === 'UNAUTHORIZED') {
+    if (!apiTokenPromptOpen && !apiTokenPromptDismissed) {
+      openApiTokenPromptModal('รหัสผ่าน (API Token) ไม่ถูกต้องหรือเครื่องนี้ยังไม่ได้ใส่รหัส กรุณากรอกเพื่อเชื่อมต่อระบบ');
+    }
+    return true;
+  }
+  return false;
+}
+
+async function checkApiTokenOnStartup() {
+  const url = (appState?.settings?.webhookUrl || '').trim();
+  if (!url) return false;
+  try {
+    const res = await apiPost(url, { action: 'ping' });
+    if (!res.ok) return false;
+    const json = await res.json();
+    if (json && json.tokenRequired && !json.tokenValid && !apiTokenPromptDismissed) {
+      openApiTokenPromptModal(
+        getLocalApiToken()
+          ? 'รหัสผ่าน (API Token) ที่บันทึกไว้ในเครื่องนี้ไม่ถูกต้อง กรุณากรอกรหัสใหม่'
+          : 'เครื่องนี้ยังไม่ได้ใส่รหัสผ่าน (API Token) สำหรับเชื่อมต่อ Google Sheet / Drive'
+      );
+      return false;
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function submitApiTokenPrompt() {
+  const url = (appState?.settings?.webhookUrl || '').trim();
+  const inp = document.getElementById('atp-input');
+  const btn = document.getElementById('atp-submit-btn');
+  const tok = String(inp?.value || '').trim();
+  if (!tok) {
+    setApiTokenPromptStatus('กรุณากรอกรหัส API Token ก่อนครับ', true);
+    return;
+  }
+  if (!url) {
+    setLocalApiToken(tok);
+    apiTokenPromptOpen = false;
+    apiTokenPromptDismissed = false;
+    closeModal('modal-api-token-prompt');
+    showToast('บันทึกรหัส API Token ในเครื่องแล้ว');
+    return;
+  }
+  if (btn) { btn.disabled = true; btn.textContent = 'กำลังตรวจสอบ...'; }
+  setApiTokenPromptStatus('กำลังตรวจสอบรหัสกับ Google Apps Script...');
+  try {
+    const res = await fetch(url, { method: 'POST', body: JSON.stringify({ action: 'ping', token: tok }) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    if (json.tokenRequired && !json.tokenValid) {
+      setApiTokenPromptStatus('❌ รหัส API Token ไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง', true);
+      return;
+    }
+    setLocalApiToken(tok);
+    apiTokenPromptOpen = false;
+    apiTokenPromptDismissed = false;
+    closeModal('modal-api-token-prompt');
+    showToast('ยืนยันรหัสผ่านเรียบร้อย กำลังซิงก์ข้อมูล...');
+    loadStateFromDrive(false);
+    loadTodayKpiFromSheet(false);
+  } catch (e) {
+    setApiTokenPromptStatus('เชื่อมต่อไม่สำเร็จ: ' + e.message, true);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'ยืนยัน & เชื่อมต่อ'; }
+  }
+}
+
 function isValidAppsScriptWebhookUrl(url) {
   return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec(?:\?.*)?$/.test(String(url || '').trim());
 }
@@ -5085,6 +5258,13 @@ function openSettingsModal() {
   document.getElementById('set-free-fish-per-rod').value = String(appState.settings.freeFishKgPerRod ?? 1);
   const urlEl = document.getElementById('set-webhook-url');
   if (urlEl) urlEl.value = appState.settings.webhookUrl || '';
+  const tokEl = document.getElementById('set-api-token');
+  if (tokEl) {
+    tokEl.type = 'password';
+    tokEl.value = getLocalApiToken();
+  }
+  const tokBtn = document.getElementById('set-api-token-toggle');
+  if (tokBtn) tokBtn.textContent = '👁️';
   const statusEl = document.getElementById('set-webhook-status');
   if (statusEl) statusEl.classList.add('hidden');
   openModal('modal-settings');
@@ -5098,6 +5278,8 @@ function saveSettings() {
   appState.settings.freeFishKgPerRod = rawFreeFish === '' ? 0 : Math.max(0, Number(rawFreeFish) || 0);
   const urlEl = document.getElementById('set-webhook-url');
   if (urlEl) appState.settings.webhookUrl = urlEl.value.trim();
+  const tokEl = document.getElementById('set-api-token');
+  if (tokEl) setLocalApiToken(tokEl.value);
   saveState();
   closeModal('modal-settings');
   renderHeaderAndKPIs();
@@ -5343,10 +5525,7 @@ async function loadStockHistoryFromSheet() {
     btn.textContent = 'กำลังดึงข้อมูล...';
   }
   try {
-    const res = await fetch(url, {
-      method: 'POST',
-      body: JSON.stringify({ action: 'load_stock', date: dateQ })
-    });
+    const res = await apiPost(url, { action: 'load_stock', date: dateQ });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
     if (!json.ok || !Array.isArray(json.items)) {
@@ -5779,13 +5958,10 @@ async function syncStockSheetToGoogle(manual = false) {
       cost: Number(p.cost) || 0,
       price: Number(p.price) || 0
     }));
-    const res = await fetch(url, {
-      method: 'POST',
-      body: JSON.stringify({
+    const res = await apiPost(url, {
         action: 'sync_stock',
         title: appState.settings.pondName || 'บ่อตกปลา สาย4 ฟิชชิ่ง',
         items
-      })
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
@@ -5811,7 +5987,7 @@ async function loadStockSheetFromGoogle(manual = false) {
     return false;
   }
   try {
-    const res = await fetch(url, { method: 'POST', body: JSON.stringify({ action: 'load_stock' }) });
+    const res = await apiPost(url, { action: 'load_stock' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
     if (!json.ok) throw new Error(json.error || 'ดึงข้อมูลสต๊อกไม่สำเร็จ');
@@ -5903,8 +6079,12 @@ function initApp() {
   updateLiveClock();
   setInterval(updateLiveClock, 30000);
   if (appState.settings.webhookUrl) {
-    loadStateFromDrive(false);
-    loadTodayKpiFromSheet(false);
+    checkApiTokenOnStartup().then((ok) => {
+      if (ok) {
+        loadStateFromDrive(false);
+        loadTodayKpiFromSheet(false);
+      }
+    });
   } else {
     updateDriveSyncStatus('Drive: ยังไม่ได้เชื่อม', 'muted');
     updateKpiSyncLabel('KPI: ข้อมูลในเครื่อง (ยังไม่ได้เชื่อม Sheet)', 'muted');
