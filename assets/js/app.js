@@ -356,7 +356,8 @@ function saveState(skipAutoSync = false) {
 function calcBillTotals(bill) {
   const rods = Array.isArray(bill.rods) ? bill.rods : [];
   const orders = Array.isArray(bill.orders) ? bill.orders : [];
-  const totalRods = rods.reduce((s, r) => s + (Number(r.qty) || 0), 0);
+  const fishOnlyRodCount = Math.max(0, Number(bill.fishOnlyRodCount) || 0);
+  const totalRods = rods.reduce((s, r) => s + (Number(r.qty) || 0), 0) + fishOnlyRodCount;
   const rodTotal = round2(rods.reduce((s, r) => s + (Number(r.price) || 0) * (Number(r.qty) || 0), 0));
   const orderTotal = round2(orders.reduce((s, o) => s + (Number(o.price) || 0) * (Number(o.qty) || 0), 0));
   const fishWeightKg = Math.max(0, Number(bill.fishWeightKg) || 0);
@@ -1299,6 +1300,10 @@ function openWalkinProductModal(mode = 'instant') {
   document.getElementById('op-walkin-note').value = '';
   document.getElementById('op-walkin-discount').value = '0';
   document.getElementById('op-walkin-cash').value = '0';
+  const fwEl = document.getElementById('op-walkin-fish-weight');
+  const rcEl = document.getElementById('op-walkin-rod-count');
+  if (fwEl) fwEl.value = '0';
+  if (rcEl) rcEl.value = '0';
   setWalkinSaveMode(mode);
   prepareOrderPicker();
   openModal('modal-order-picker');
@@ -1425,29 +1430,55 @@ function renderOrderPickerCart() {
   updateOrderPickerFooter();
 }
 
+function getWalkinFishCalc() {
+  if (orderPickerMode !== 'walkin') {
+    return { fishWeightKg: 0, fishOnlyRodCount: 0, freeFishKg: 0, chargedFishKg: 0, fishPricePerKg: 0, freeFishKgPerRod: 0, fishTotal: 0 };
+  }
+  const fishWeightKg = Math.max(0, Number(document.getElementById('op-walkin-fish-weight')?.value) || 0);
+  const fishOnlyRodCount = Math.max(0, Math.floor(Number(document.getElementById('op-walkin-rod-count')?.value) || 0));
+  const rawFishPrice = appState?.settings?.fishPricePerKg;
+  const fishPricePerKg = rawFishPrice === '' || rawFishPrice == null || !Number.isFinite(Number(rawFishPrice)) ? 70 : Math.max(0, Number(rawFishPrice));
+  const rawFreeKg = appState?.settings?.freeFishKgPerRod;
+  const freeFishKgPerRod = rawFreeKg === '' || rawFreeKg == null || !Number.isFinite(Number(rawFreeKg)) ? 1 : Math.max(0, Number(rawFreeKg));
+  const freeFishKg = round2(fishOnlyRodCount * freeFishKgPerRod);
+  const chargedFishKg = round2(Math.max(0, fishWeightKg - freeFishKg));
+  const fishTotal = round2(chargedFishKg * fishPricePerKg);
+  return { fishWeightKg, fishOnlyRodCount, freeFishKg, chargedFishKg, fishPricePerKg, freeFishKgPerRod, fishTotal };
+}
+
 function updateOrderPickerFooter() {
   const subtotal = round2(orderPickerCart.reduce((s, i) => s + (Number(i.price) || 0) * (Number(i.qty) || 0), 0));
   let total = subtotal;
-  if (orderPickerMode === 'walkin' && walkinSaveMode === 'instant') {
-    const disc = Math.max(0, Number(document.getElementById('op-walkin-discount')?.value) || 0);
-    total = round2(Math.max(0, subtotal - disc));
-    const cashEl = document.getElementById('op-walkin-cash');
-    if (cashEl && !walkinCashEdited) cashEl.value = String(total);
-    updateWalkinChangeOnly();
+  if (orderPickerMode === 'walkin') {
+    const fc = getWalkinFishCalc();
+    const rateEl = document.getElementById('op-walkin-fish-rate');
+    const calcEl = document.getElementById('op-walkin-fish-calc');
+    if (rateEl) rateEl.textContent = `ฟรี ${formatKg(fc.freeFishKgPerRod)} กก./คัน • เกิน ${formatCurrency(fc.fishPricePerKg)}/กก.`;
+    if (calcEl) calcEl.textContent = `ฟรี ${formatKg(fc.freeFishKg)} กก. • เกิน ${formatKg(fc.chargedFishKg)} กก. = ${formatCurrency(fc.fishTotal)}`;
+    const combined = round2(subtotal + fc.fishTotal);
+    total = combined;
+    if (walkinSaveMode === 'instant') {
+      const disc = Math.max(0, Number(document.getElementById('op-walkin-discount')?.value) || 0);
+      total = round2(Math.max(0, combined - disc));
+      const cashEl = document.getElementById('op-walkin-cash');
+      if (cashEl && !walkinCashEdited) cashEl.value = String(total);
+      updateWalkinChangeOnly();
+    }
   }
   document.getElementById('op-cart-total').textContent = formatCurrency(total);
 }
 
 function updateWalkinChangeOnly() {
   const subtotal = round2(orderPickerCart.reduce((s, i) => s + (Number(i.price) || 0) * (Number(i.qty) || 0), 0));
+  const fc = getWalkinFishCalc();
   const disc = Math.max(0, Number(document.getElementById('op-walkin-discount')?.value) || 0);
-  const total = round2(Math.max(0, subtotal - disc));
+  const total = round2(Math.max(0, subtotal + fc.fishTotal - disc));
   const pm = document.getElementById('op-walkin-pm')?.value || 'cash';
   const cash = Number(document.getElementById('op-walkin-cash')?.value) || 0;
   const el = document.getElementById('op-walkin-change-text');
   if (!el) return;
   if (pm !== 'cash') { el.textContent = ''; return; }
-  if (cash < total && orderPickerCart.length > 0) {
+  if (cash < total && (orderPickerCart.length > 0 || fc.fishWeightKg > 0)) {
     el.className = 'text-xs font-bold text-rose-600';
     el.textContent = 'รับเงินสดน้อยกว่ายอดสุทธิ';
   } else {
@@ -1457,8 +1488,9 @@ function updateWalkinChangeOnly() {
 }
 
 function submitOrderPicker() {
-  if (orderPickerCart.length === 0) {
-    showToast('กรุณาเลือกสินค้าอย่างน้อย 1 รายการ', 'error');
+  const walkinFish = orderPickerMode === 'walkin' ? getWalkinFishCalc() : { fishWeightKg: 0, fishOnlyRodCount: 0, freeFishKg: 0, chargedFishKg: 0, fishPricePerKg: 0, fishTotal: 0 };
+  if (orderPickerCart.length === 0 && walkinFish.fishWeightKg <= 0) {
+    showToast(orderPickerMode === 'walkin' ? 'กรุณาเลือกสินค้า หรือระบุน้ำหนักปลาชั่งออก' : 'กรุณาเลือกสินค้าอย่างน้อย 1 รายการ', 'error');
     return;
   }
   if (orderPickerMode === 'checkout-extra') {
@@ -1540,8 +1572,9 @@ function submitOrderPicker() {
       isUnassigned: true,
       openedAt: new Date().toISOString(),
       rods: [],
+      fishOnlyRodCount: walkinFish.fishOnlyRodCount,
       orders: orderPickerCart.map((i) => ({ ...i })),
-      fishWeightKg: 0,
+      fishWeightKg: walkinFish.fishWeightKg,
       discount: 0
     };
     appState.activeBills.unshift(pendingBill);
@@ -1557,13 +1590,21 @@ function submitOrderPicker() {
     const cartSnapshot = orderPickerCart.map((i) => ({ ...i }));
     const subtotal = round2(cartSnapshot.reduce((s, i) => s + (Number(i.price) || 0) * (Number(i.qty) || 0), 0));
     const disc = Math.max(0, Number(document.getElementById('op-walkin-discount').value) || 0);
-    const total = round2(Math.max(0, subtotal - disc));
+    const total = round2(Math.max(0, subtotal + walkinFish.fishTotal - disc));
     const itemsForModal = cartSnapshot.map((i) => ({
       name: i.name,
       qty: i.qty,
       price: i.price,
       total: round2((Number(i.price) || 0) * (Number(i.qty) || 0))
     }));
+    if (walkinFish.fishWeightKg > 0) {
+      itemsForModal.push({
+        name: `ปลาชั่งออก ${formatKg(walkinFish.fishWeightKg)} กก. (สิทธิ์ ${walkinFish.fishOnlyRodCount} คัน • ฟรี ${formatKg(walkinFish.freeFishKg)} กก. • ไม่คิดค่าคัน)`,
+        qty: 1,
+        price: walkinFish.fishTotal,
+        total: walkinFish.fishTotal
+      });
+    }
     if (disc > 0) {
       itemsForModal.push({ name: 'ส่วนลด', qty: 1, price: -disc, total: -disc });
     }
@@ -1587,9 +1628,10 @@ function submitOrderPicker() {
             isUnassigned: true,
             openedAt: new Date().toISOString(),
             rods: [],
+            fishOnlyRodCount: walkinFish.fishOnlyRodCount,
             orders: cartSnapshot.map((i) => ({ ...i, paidQty: 0, paid: false })),
             paymentLogs: [],
-            fishWeightKg: 0,
+            fishWeightKg: walkinFish.fishWeightKg,
             discount: disc
           };
           appState.activeBills.unshift(pendingBill);
@@ -1611,12 +1653,13 @@ function submitOrderPicker() {
           type: 'walkin',
           isWalkin: true,
           rods: [],
+          fishOnlyRodCount: walkinFish.fishOnlyRodCount,
           orders: cartSnapshot.map((i) => ({ ...i, paidQty: Number(i.qty) || 0, paid: true })),
-          fishWeightKg: 0,
+          fishWeightKg: walkinFish.fishWeightKg,
           rodTotal: 0,
           orderTotal: subtotal,
           orderCost: round2(cartSnapshot.reduce((s, i) => s + (Math.max(0, Number(i.cost) || 0)) * (Number(i.qty) || 0), 0)),
-          fishTotal: 0,
+          fishTotal: walkinFish.fishTotal,
           discount: disc,
           grandTotal: total,
           paidAt: payment.paidAt || new Date().toISOString(),
@@ -4555,7 +4598,7 @@ function getWebhookUrlFromQuery() {
   }
 }
 
-const APP_VERSION = 'v2.7.6';
+const APP_VERSION = 'v2.7.7';
 const APP_UPDATED_AT = '22/12/2026';
 
 function openSettingsModal() {
