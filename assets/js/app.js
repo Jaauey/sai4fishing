@@ -2969,14 +2969,39 @@ function renderHistory() {
     if (searchQ && !`${b.billNo || ''} ${b.customerName || ''}`.toLowerCase().includes(searchQ)) return false;
     return true;
   });
-  const totalAmt = round2(list.reduce((s, b) => s + (Number(b.grandTotal) || 0), 0));
-  const totalProductCost = round2(list.reduce((s, b) => s + calcBillOrderCost(b), 0));
-  const totalProfitAfterCost = round2(totalAmt - totalProductCost);
-  const cashAmt = round2(list.reduce((s, b) => s + calcBillPaymentBreakdown(b).cash, 0));
-  const transferAmt = round2(list.reduce((s, b) => s + calcBillPaymentBreakdown(b).transfer, 0));
-  const otherAmt = round2(list.reduce((s, b) => s + calcBillPaymentBreakdown(b).other, 0));
+  const activeSheetKpi = (sheetHistoryActive && sheetHistorySummary && (!dateQ || sheetHistorySummary.date === dateQ)) ? sheetHistorySummary : null;
+  const sheetKpiEl = document.getElementById('history-sheet-kpi');
+  if (sheetKpiEl) {
+    if (activeSheetKpi) {
+      sheetKpiEl.classList.remove('hidden');
+      sheetKpiEl.innerHTML = `
+        <div class="bg-white rounded-2xl border border-sky-200 p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <p class="text-xs font-extrabold text-sky-900">📊 KPI ประจำวันที่ ${escapeHtml(activeSheetKpi.date || sheetHistoryDate || '-')} (จากชีท สรุปยอดขายรายวัน)</p>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div class="bg-slate-50 rounded-xl border border-slate-200 p-3"><p class="text-[11px] text-slate-500">คันเบ็ดรวม</p><p class="text-lg font-extrabold text-slate-900 tabular-nums mt-0.5">${Number(activeSheetKpi.totalRods) || 0} คัน</p></div>
+            <div class="bg-cyan-50/70 rounded-xl border border-cyan-200 p-3"><p class="text-[11px] text-cyan-800">ปลาชั่งออก</p><p class="text-lg font-extrabold text-cyan-900 tabular-nums mt-0.5">${(Number(activeSheetKpi.totalFishKg) || 0).toFixed(2)} กก.</p></div>
+            <div class="bg-amber-50/70 rounded-xl border border-amber-200 p-3"><p class="text-[11px] text-amber-800">รายจ่ายรวม</p><p class="text-lg font-extrabold text-amber-900 tabular-nums mt-0.5">${formatCurrency(activeSheetKpi.totalExpenses)}</p></div>
+            <div class="bg-emerald-50 rounded-xl border border-emerald-300 p-3"><p class="text-[11px] text-emerald-800">คงเหลือสุทธิ (หักต้นทุน+รายจ่าย)</p><p class="text-lg font-extrabold text-emerald-900 tabular-nums mt-0.5">${formatCurrency(activeSheetKpi.netProfit)}</p></div>
+          </div>
+        </div>
+      `;
+    } else {
+      sheetKpiEl.classList.add('hidden');
+      sheetKpiEl.innerHTML = '';
+    }
+  }
+  const useSummaryCards = activeSheetKpi && pmQ === 'all' && !searchQ;
+  const billCountVal = useSummaryCards ? (Number(activeSheetKpi.billCount) || list.length) : list.length;
+  const totalAmt = useSummaryCards ? round2(activeSheetKpi.grandTotal) : round2(list.reduce((s, b) => s + (Number(b.grandTotal) || 0), 0));
+  const totalProductCost = useSummaryCards ? round2(activeSheetKpi.totalProductCost) : round2(list.reduce((s, b) => s + calcBillOrderCost(b), 0));
+  const totalProfitAfterCost = useSummaryCards ? round2(activeSheetKpi.grossProfit) : round2(totalAmt - totalProductCost);
+  const cashAmt = useSummaryCards ? round2(activeSheetKpi.cashTotal) : round2(list.reduce((s, b) => s + calcBillPaymentBreakdown(b).cash, 0));
+  const transferAmt = useSummaryCards ? round2(activeSheetKpi.transferTotal) : round2(list.reduce((s, b) => s + calcBillPaymentBreakdown(b).transfer, 0));
+  const otherAmt = useSummaryCards ? round2(activeSheetKpi.otherTotal) : round2(list.reduce((s, b) => s + calcBillPaymentBreakdown(b).other, 0));
   document.getElementById('history-summary-cards').innerHTML = `
-    <div class="bg-white rounded-2xl border border-slate-200 p-3"><p class="text-[11px] text-slate-500">จำนวนบิล</p><p class="text-lg font-extrabold mt-1">${list.length}</p></div>
+    <div class="bg-white rounded-2xl border border-slate-200 p-3"><p class="text-[11px] text-slate-500">จำนวนบิล</p><p class="text-lg font-extrabold mt-1">${billCountVal}</p></div>
     <div class="bg-white rounded-2xl border border-slate-200 p-3"><p class="text-[11px] text-slate-500">ยอดขายรวม</p><p class="text-lg font-extrabold text-brand-700 tabular-nums mt-1">${formatCurrency(totalAmt)}</p></div>
     <div class="bg-rose-50/70 rounded-2xl border border-rose-200 p-3"><p class="text-[11px] text-rose-700">ต้นทุนสินค้า</p><p class="text-lg font-extrabold text-rose-700 tabular-nums mt-1">${formatCurrency(totalProductCost)}</p></div>
     <div class="bg-emerald-50/70 rounded-2xl border border-emerald-200 p-3"><p class="text-[11px] text-emerald-700">กำไร (หักต้นทุน)</p><p class="text-lg font-extrabold text-emerald-800 tabular-nums mt-1">${formatCurrency(totalProfitAfterCost)}</p></div>
