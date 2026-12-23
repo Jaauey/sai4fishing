@@ -405,9 +405,22 @@
         </div>
       </div>
       <div id="nb-rods-container" class="space-y-2"></div>
+      <!-- สินค้าเพิ่มเติม (ไม่บังคับ) -->
+      <div class="rounded-xl bg-indigo-50/50 border border-indigo-200 p-3 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <h4 class="text-xs font-extrabold text-indigo-950">🛒 สินค้าเพิ่มเติม (ไม่บังคับ)</h4>
+          <span id="nb-order-total-label" class="text-[11px] font-bold text-indigo-700 tabular-nums">฿0</span>
+        </div>
+        <input id="nb-product-search" type="text" placeholder="ค้นหาชื่อสินค้า..." oninput="renderNewBillProducts()" class="w-full min-h-[40px] px-3 rounded-xl border border-indigo-200 bg-white text-xs" />
+        <div id="nb-product-list" class="grid grid-cols-2 gap-1.5 max-h-40 overflow-y-auto pr-0.5"></div>
+        <div id="nb-cart-wrap" class="hidden pt-2 border-t border-indigo-200/70 space-y-1.5">
+          <p class="text-[11px] font-bold text-indigo-900">รายการที่เลือก:</p>
+          <div id="nb-cart-list" class="space-y-1"></div>
+        </div>
+      </div>
       <div class="flex items-center justify-between pt-2 border-t border-slate-100">
         <div>
-          <p class="text-xs text-slate-500">รวมคันเบ็ด <span id="nb-total-rods" class="font-bold text-slate-900">0</span> คัน</p>
+          <p class="text-xs text-slate-500">รวมคันเบ็ด <span id="nb-total-rods" class="font-bold text-slate-900">0</span> คัน<span id="nb-total-orders-wrap" class="hidden"> • สินค้า <span id="nb-total-orders" class="font-bold text-indigo-700">0</span> ชิ้น</span></p>
           <p class="text-base font-extrabold text-brand-700 tabular-nums" id="nb-total-amount">฿0</p>
         </div>
         <div class="flex gap-2">
