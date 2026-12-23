@@ -59,6 +59,7 @@ let stockSheetHistoryItems = [];
 let expenseImageDraft = null;
 let productImageDraft = '';
 let newBillRodDraft = {};
+let newBillOrderCart = [];
 
 function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
 function formatCurrency(n) { return '฿' + (Number(n) || 0).toLocaleString('th-TH', { maximumFractionDigits: 2 }); }
@@ -1176,7 +1177,12 @@ function openNewBillModal() {
   document.getElementById('nb-customer-name').value = '';
   document.getElementById('nb-spot').value = '';
   newBillRodDraft = {};
+  newBillOrderCart = [];
   if (appState.rodTypes[0]) newBillRodDraft[appState.rodTypes[0].id] = 1;
+  const searchEl = document.getElementById('nb-product-search');
+  if (searchEl) searchEl.value = '';
+  renderNewBillProducts();
+  renderNewBillCart();
   renderNewBillRods();
   openModal('modal-new-bill');
 }
@@ -1207,6 +1213,128 @@ function adjustNewBillRodQty(rodTypeId, delta) {
   renderNewBillRods();
 }
 
+function renderNewBillProducts() {
+  const listEl = document.getElementById('nb-product-list');
+  if (!listEl) return;
+  const kw = (document.getElementById('nb-product-search')?.value || '').trim().toLowerCase();
+  const products = (appState.products || []).filter((p) => {
+    if (!kw) return true;
+    return String(p.name || '').toLowerCase().includes(kw) || String(p.category || '').toLowerCase().includes(kw);
+  });
+  if (products.length === 0) {
+    listEl.innerHTML = `<div class="col-span-2 text-center py-3 text-[11px] text-slate-400">ไม่พบสินค้าที่ค้นหา</div>`;
+    return;
+  }
+  listEl.innerHTML = products.map((p) => {
+    const remain = getProductRemainingStock(p);
+    const outOfStock = remain <= 0;
+    const inCart = newBillOrderCart.find((c) => c.productId === p.id);
+    const qtyBadge = inCart ? `<span class="px-1.5 py-0.5 rounded-md bg-indigo-600 text-white text-[10px] font-bold">x${inCart.qty}</span>` : '';
+    const stockBadge = outOfStock
+      ? `<span class="text-[10px] font-bold text-rose-600">สินค้าหมด</span>`
+      : `<span class="text-[10px] font-semibold text-slate-500">เหลือ ${remain}</span>`;
+    return `
+      <button type="button" ${outOfStock ? 'disabled' : `onclick="addNewBillProduct('${escapeHtml(p.id)}')"`}
+        class="min-h-[46px] text-left rounded-xl border p-2 transition ${outOfStock ? 'bg-rose-50/70 border-rose-200 opacity-75 cursor-not-allowed' : (inCart ? 'bg-indigo-100/70 border-indigo-400 cursor-pointer' : 'bg-white border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40 cursor-pointer')}">
+        <div class="flex items-start justify-between gap-1">
+          <p class="text-[11px] font-bold text-slate-900 leading-tight line-clamp-1">${escapeHtml(p.name)}</p>
+          ${qtyBadge}
+        </div>
+        <div class="flex items-center justify-between gap-1 mt-0.5">
+          <span class="text-[11px] font-extrabold text-indigo-700 tabular-nums">${formatCurrency(p.price)}</span>
+          ${stockBadge}
+        </div>
+      </button>
+    `;
+  }).join('');
+}
+
+function renderNewBillCart() {
+  const wrap = document.getElementById('nb-cart-wrap');
+  const listEl = document.getElementById('nb-cart-list');
+  const totalLbl = document.getElementById('nb-order-total-label');
+  const orderTotal = round2(newBillOrderCart.reduce((s, item) => s + (Number(item.price) || 0) * (Number(item.qty) || 0), 0));
+  if (totalLbl) totalLbl.textContent = formatCurrency(orderTotal);
+  if (!wrap || !listEl) return;
+  wrap.classList.toggle('hidden', newBillOrderCart.length === 0);
+  if (newBillOrderCart.length === 0) {
+    listEl.innerHTML = '';
+    return;
+  }
+  listEl.innerHTML = newBillOrderCart.map((item, idx) => `
+    <div class="flex items-center justify-between gap-2 bg-white rounded-lg border border-indigo-200 px-2.5 py-1.5">
+      <div class="min-w-0 flex-1">
+        <p class="text-[11px] font-bold text-slate-900 truncate">${escapeHtml(item.name)}</p>
+        <p class="text-[10px] text-slate-500 tabular-nums">${formatCurrency(item.price)} × ${item.qty} = <span class="font-bold text-indigo-700">${formatCurrency(round2(item.price * item.qty))}</span></p>
+      </div>
+      <div class="flex items-center gap-1 shrink-0">
+        <button type="button" onclick="adjustNewBillCartQty(${idx}, -1)" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold cursor-pointer">-</button>
+        <span class="w-5 text-center text-xs font-extrabold tabular-nums">${item.qty}</span>
+        <button type="button" onclick="adjustNewBillCartQty(${idx}, 1)" class="w-7 h-7 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer">+</button>
+        <button type="button" onclick="removeNewBillCartItem(${idx})" class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold cursor-pointer">×</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function addNewBillProduct(productId) {
+  const p = (appState.products || []).find((x) => x.id === productId);
+  if (!p) return;
+  const remain = getProductRemainingStock(p);
+  if (remain <= 0) {
+    showToast(`${p.name} สินค้าหมด`, 'error');
+    return;
+  }
+  const ex = newBillOrderCart.find((c) => c.productId === p.id);
+  if (ex) {
+    if (ex.qty + 1 > remain) {
+      showToast(`${p.name} เหลือในสต๊อกเพียง ${remain} ${p.unit || 'ชิ้น'}`, 'error');
+      return;
+    }
+    ex.qty += 1;
+  } else {
+    newBillOrderCart.push({
+      productId: p.id,
+      name: p.name,
+      category: p.category || 'อื่นๆ',
+      price: Number(p.price) || 0,
+      cost: Math.max(0, Number(p.cost) || 0),
+      qty: 1
+    });
+  }
+  renderNewBillProducts();
+  renderNewBillCart();
+  updateNewBillSummary();
+}
+
+function adjustNewBillCartQty(idx, delta) {
+  const item = newBillOrderCart[idx];
+  if (!item) return;
+  const nextQty = (Number(item.qty) || 0) + delta;
+  if (nextQty <= 0) {
+    newBillOrderCart.splice(idx, 1);
+  } else {
+    const p = (appState.products || []).find((x) => x.id === item.productId);
+    const remain = p ? getProductRemainingStock(p) : Infinity;
+    if (delta > 0 && nextQty > remain) {
+      showToast(`${item.name} เหลือในสต๊อกเพียง ${remain} ${p?.unit || 'ชิ้น'}`, 'error');
+      return;
+    }
+    item.qty = nextQty;
+  }
+  renderNewBillProducts();
+  renderNewBillCart();
+  updateNewBillSummary();
+}
+
+function removeNewBillCartItem(idx) {
+  if (!newBillOrderCart[idx]) return;
+  newBillOrderCart.splice(idx, 1);
+  renderNewBillProducts();
+  renderNewBillCart();
+  updateNewBillSummary();
+}
+
 function updateNewBillSummary() {
   let totalRods = 0;
   let totalAmt = 0;
@@ -1215,8 +1343,16 @@ function updateNewBillSummary() {
     totalRods += q;
     totalAmt += q * (Number(rt.price) || 0);
   });
+  const totalOrdersQty = newBillOrderCart.reduce((s, item) => s + (Number(item.qty) || 0), 0);
+  const orderAmt = round2(newBillOrderCart.reduce((s, item) => s + (Number(item.price) || 0) * (Number(item.qty) || 0), 0));
   document.getElementById('nb-total-rods').textContent = String(totalRods);
-  document.getElementById('nb-total-amount').textContent = formatCurrency(totalAmt);
+  const ordersWrap = document.getElementById('nb-total-orders-wrap');
+  const ordersCountEl = document.getElementById('nb-total-orders');
+  if (ordersWrap && ordersCountEl) {
+    ordersCountEl.textContent = String(totalOrdersQty);
+    ordersWrap.classList.toggle('hidden', totalOrdersQty <= 0);
+  }
+  document.getElementById('nb-total-amount').textContent = formatCurrency(round2(totalAmt + orderAmt));
 }
 
 function createNewBill() {
@@ -1229,12 +1365,26 @@ function createNewBill() {
   }
   const customerNameInput = (document.getElementById('nb-customer-name').value || '').trim();
   const spotInput = (document.getElementById('nb-spot').value || '').trim();
-  const totalAmt = round2(rods.reduce((s, r) => s + r.price * r.qty, 0));
+  const ordersSnapshot = newBillOrderCart.map((item) => ({
+    productId: item.productId,
+    name: item.name,
+    category: item.category || 'อื่นๆ',
+    price: Number(item.price) || 0,
+    cost: Math.max(0, Number(item.cost) || 0),
+    qty: Math.max(1, Number(item.qty) || 1)
+  }));
+  const rodTotalAmt = round2(rods.reduce((s, r) => s + r.price * r.qty, 0));
+  const orderTotalAmt = round2(ordersSnapshot.reduce((s, o) => s + o.price * o.qty, 0));
+  const totalOrdersQty = ordersSnapshot.reduce((s, o) => s + o.qty, 0);
+  const totalAmt = round2(rodTotalAmt + orderTotalAmt);
   openMidPaymentModal({
     type: 'open_bill',
-    title: 'ชำระเงินค่าคันเบ็ด (เปิดบิลใหม่)',
+    title: ordersSnapshot.length > 0 ? 'ชำระเงินค่าคันเบ็ด + สินค้าเพิ่มเติม (เปิดบิลใหม่)' : 'ชำระเงินค่าคันเบ็ด (เปิดบิลใหม่)',
     subtitle: `${customerNameInput || 'ลูกค้าใหม่'}${spotInput ? ` • ${spotInput}` : ''}`,
-    items: rods.map((r) => ({ name: r.name, qty: r.qty, price: r.price, total: round2(r.price * r.qty) })),
+    items: [
+      ...rods.map((r) => ({ name: r.name, qty: r.qty, price: r.price, total: round2(r.price * r.qty) })),
+      ...ordersSnapshot.map((o) => ({ name: o.name, qty: o.qty, price: o.price, total: round2(o.price * o.qty) }))
+    ],
     amount: totalAmt,
     confirmLabel: 'ยืนยันรับชำระ & เปิดบิล',
     onConfirm: (payment) => {
@@ -1247,12 +1397,12 @@ function createNewBill() {
         spot: spotInput,
         openedAt: new Date().toISOString(),
         rods: rods.map((r) => ({ ...r, paidQty: payment.isUnpaid ? 0 : r.qty, paid: !payment.isUnpaid })),
-        orders: [],
+        orders: ordersSnapshot.map((o) => ({ ...o, paidQty: payment.isUnpaid ? 0 : o.qty, paid: !payment.isUnpaid })),
         paymentLogs: payment.isUnpaid ? [] : [
           {
             id: 'pay-' + Date.now(),
             type: 'open_bill',
-            label: 'เปิดบิล / ลงทะเบียนคันเบ็ด',
+            label: ordersSnapshot.length > 0 ? `เปิดบิล / ลงทะเบียนคันเบ็ด + สินค้า (${totalOrdersQty} ชิ้น)` : 'เปิดบิล / ลงทะเบียนคันเบ็ด',
             ...payment
           }
         ],
@@ -1261,6 +1411,7 @@ function createNewBill() {
         freeFishKgPerRod: appState.settings.freeFishKgPerRod,
         discount: 0
       };
+      newBillOrderCart = [];
       appState.activeBills.unshift(bill);
       selectedBillId = bill.id;
       saveState();
