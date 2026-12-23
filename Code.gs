@@ -44,7 +44,7 @@ function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
   const stockSheet = ss.getSheetByName('สต๊อกสินค้า') || ss.insertSheet('สต๊อกสินค้า');
   const headers = [
     'วันที่', 'หมวดหมู่', 'รายการสินค้า', 'หน่วย',
-    'ยอดยกมา', 'ยอดสั่งซื้อ', 'ยอดขาย', 'ยอดคงเหลือ', 'สถานะสต๊อก',
+    'ยอดยกมา', 'ยอดสั่งซื้อ', 'ยอดขาย', 'แจกรางวัล', 'ยอดคงเหลือ', 'สถานะสต๊อก',
     'ราคาทุน/หน่วย', 'ราคาขาย/หน่วย', 'กำไร/หน่วย',
     'มูลค่ายอดขาย', 'มูลค่าต้นทุน', 'มูลค่ากำไร'
   ];
@@ -55,7 +55,7 @@ function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
       .setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
     stockSheet.setRowHeight(1, 38);
     stockSheet.setFrozenRows(1);
-    const widths = [100, 115, 190, 80, 75, 78, 72, 85, 95, 98, 98, 92, 105, 105, 105];
+    const widths = [100, 115, 190, 80, 75, 78, 72, 78, 85, 95, 98, 98, 92, 105, 105, 105];
     widths.forEach(function(w, i) { stockSheet.setColumnWidth(i + 1, w); });
   }
 
@@ -75,6 +75,7 @@ function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
     const opening = Math.max(0, Number(it.openingStock) || 0);
     const purchased = Math.max(0, Number(it.purchasedStock) || 0);
     const sold = Math.max(0, Number(it.soldQty) || 0);
+    const gift = Math.max(0, Number(it.giftQty) || 0);
     const cost = Math.max(0, Number(it.cost) || 0);
     const price = Math.max(0, Number(it.price) || 0);
     return [
@@ -85,27 +86,27 @@ function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
       opening,
       purchased,
       sold,
-      '=MAX(0,N(E' + r + ')+N(F' + r + ')-N(G' + r + '))',
-      '=IF(H' + r + '<=0,"สินค้าหมด",IF(H' + r + '<=5,"ใกล้หมด","พร้อมขาย"))',
+      gift,
+      '=MAX(0,N(E' + r + ')+N(F' + r + ')-N(G' + r + ')-N(H' + r + '))',
+      '=IF(I' + r + '<=0,"สินค้าหมด",IF(I' + r + '<=5,"ใกล้หมด","พร้อมขาย"))',
       cost > 0 ? cost : '',
       price > 0 ? price : '',
-      '=IF(N(J' + r + ')>0,N(K' + r + ')-N(J' + r + '),"")',
-      '=IF(N(G' + r + ')>0,N(G' + r + ')*N(K' + r + '),0)',
-      '=IF(AND(N(G' + r + ')>0,N(J' + r + ')>0),N(G' + r + ')*N(J' + r + '),0)',
-      '=N(M' + r + ')-N(N' + r + ')'
+      '=IF(N(K' + r + ')>0,N(L' + r + ')-N(K' + r + '),"")',
+      '=IF(N(G' + r + ')>0,N(G' + r + ')*N(L' + r + '),0)',
+      '=IF(AND(N(G' + r + ')>0,N(K' + r + ')>0),N(G' + r + ')*N(K' + r + '),0)',
+      '=N(N' + r + ')-N(O' + r + ')'
     ];
   });
 
   stockSheet.getRange(startRow, 1, rows.length, 1).setNumberFormat('@');
   stockSheet.getRange(startRow, 1, rows.length, colCount).setValues(rows);
 
-  // Subtle styling & alignment (flat table — no merged summary row inside data, so Filter/Sort/Pivot work cleanly)
   stockSheet.getRange(startRow, 1, rows.length, 2).setHorizontalAlignment('center');
   stockSheet.getRange(startRow, 3, rows.length, 1).setHorizontalAlignment('left');
   stockSheet.getRange(startRow, 4, rows.length, 1).setHorizontalAlignment('center');
-  stockSheet.getRange(startRow, 5, rows.length, 4).setHorizontalAlignment('center').setNumberFormat('#,##0.##');
-  stockSheet.getRange(startRow, 9, rows.length, 1).setHorizontalAlignment('center').setFontWeight('bold');
-  stockSheet.getRange(startRow, 10, rows.length, 6).setHorizontalAlignment('right').setNumberFormat('฿#,##0.00');
+  stockSheet.getRange(startRow, 5, rows.length, 5).setHorizontalAlignment('center').setNumberFormat('#,##0.##');
+  stockSheet.getRange(startRow, 10, rows.length, 1).setHorizontalAlignment('center').setFontWeight('bold');
+  stockSheet.getRange(startRow, 11, rows.length, 6).setHorizontalAlignment('right').setNumberFormat('฿#,##0.00');
   stockSheet.getRange(startRow, 1, rows.length, colCount).setVerticalAlignment('middle')
     .setBorder(true, true, true, true, true, true, '#cbd5e1', SpreadsheetApp.BorderStyle.SOLID);
 
@@ -115,8 +116,8 @@ function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
     stockSheet.getRange(r, 1, 1, colCount).setBackground(i % 2 === 1 ? '#f8fafc' : '#ffffff');
   }
 
-  // Conditional formatting for สถานะสต๊อก (Col I)
-  const statusRange = stockSheet.getRange(2, 9, Math.max(1, stockSheet.getLastRow() - 1), 1);
+  // Conditional formatting for สถานะสต๊อก (Col J)
+  const statusRange = stockSheet.getRange(2, 10, Math.max(1, stockSheet.getLastRow() - 1), 1);
   const rules = [
     SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('สินค้าหมด').setBackground('#fee2e2').setFontColor('#b91c1c').setBold(true).setRanges([statusRange]).build(),
     SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('ใกล้หมด').setBackground('#fef3c7').setFontColor('#b45309').setBold(true).setRanges([statusRange]).build(),
@@ -124,7 +125,6 @@ function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
   ];
   stockSheet.setConditionalFormatRules(rules);
 
-  // Enable AutoFilter across entire table for 1-click filtering/sorting
   const fullRange = stockSheet.getRange(1, 1, stockSheet.getLastRow(), colCount);
   const existingFilter = stockSheet.getFilter();
   if (existingFilter) existingFilter.remove();
@@ -593,6 +593,7 @@ function doPost(e) {
         const cOpen = idxOf(['ยอดยกมา']);
         const cPur = idxOf(['ยอดสั่งซื้อ']);
         const cSold = idxOf(['ยอดขาย']);
+        const cGift = idxOf(['แจกรางวัล', 'แจกฟรี/รางวัล']);
         const cRem = idxOf(['ยอดคงเหลือ']);
         const cStatus = idxOf(['สถานะสต๊อก']);
         const cCost = idxOf(['ราคาทุน/หน่วย', 'ราคาทุนต่อหน่วย']);
@@ -601,7 +602,7 @@ function doPost(e) {
         const cSalesVal = idxOf(['มูลค่ายอดขาย']);
         const cCostVal = idxOf(['มูลค่าต้นทุน']);
         const cProfitVal = idxOf(['มูลค่ากำไร']);
-        const formatName = cCat !== -1 ? 'flat15' : 'flat13';
+        const formatName = cGift !== -1 ? 'flat16' : (cCat !== -1 ? 'flat15' : 'flat13');
 
         const lastRow = stockSheet.getLastRow();
         const vals = stockSheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
@@ -616,11 +617,13 @@ function doPost(e) {
           const openRaw = cOpen !== -1 ? parseNum_(r[cOpen]) : '';
           const purRaw = cPur !== -1 ? parseNum_(r[cPur]) : '';
           const soldRaw = cSold !== -1 ? parseNum_(r[cSold]) : '';
+          const giftRaw = cGift !== -1 ? parseNum_(r[cGift]) : '';
           const opening = openRaw === '' ? 0 : openRaw;
           const purchased = purRaw === '' ? 0 : purRaw;
           const sold = soldRaw === '' ? 0 : soldRaw;
+          const gift = giftRaw === '' ? 0 : giftRaw;
           const remRaw = cRem !== -1 ? parseNum_(r[cRem]) : '';
-          const remain = Math.max(0, remRaw === '' ? (opening + purchased - sold) : remRaw);
+          const remain = Math.max(0, remRaw === '' ? (opening + purchased - sold - gift) : remRaw);
           const costRaw = cCost !== -1 ? parseNum_(r[cCost]) : '';
           const priceRaw = cPrice !== -1 ? parseNum_(r[cPrice]) : '';
           const cost = costRaw === '' ? 0 : costRaw;
@@ -637,6 +640,7 @@ function doPost(e) {
             openingStock: opening,
             purchasedStock: purchased,
             soldQty: sold,
+            giftQty: gift,
             remainingStock: remain,
             status: (cStatus !== -1 ? String(r[cStatus] || '').trim() : '') || (remain <= 0 ? 'สินค้าหมด' : (remain <= 5 ? 'ใกล้หมด' : 'พร้อมขาย')),
             cost: cost,
@@ -679,6 +683,7 @@ function doPost(e) {
           openingStock: opening,
           purchasedStock: purchased,
           soldQty: sold,
+          giftQty: 0,
           remainingStock: remain,
           status: remain <= 0 ? 'สินค้าหมด' : (remain <= 5 ? 'ใกล้หมด' : 'พร้อมขาย'),
           cost: cost,
