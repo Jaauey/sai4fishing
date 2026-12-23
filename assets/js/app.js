@@ -3043,12 +3043,29 @@ function getClosePondPayload(dateStr) {
       paymentRounds: bd.rounds
     };
   });
+  const activityDetails = (appState.activityLogs || [])
+    .filter((l) => String(l.date || '') === dateStr)
+    .map((l) => ({
+      id: String(l.id || ''),
+      date: String(l.date || dateStr),
+      time: l.createdAt ? formatTimeTH(l.createdAt) : '',
+      type: l.type === 'cash' ? 'เงินรางวัล' : 'แจกสินค้า',
+      itemName: String(l.itemName || ''),
+      qty: Math.max(0, Number(l.qty) || 1),
+      unit: String(l.unit || (l.type === 'cash' ? 'บาท' : '')),
+      value: l.type === 'cash' ? round2(Number(l.cashAmount) || 0) : round2(Number(l.totalCost) || 0),
+      recipient: String(l.recipient || ''),
+      note: String(l.note || ''),
+      paymentMethod: l.type === 'cash' ? paymentMethodLabel(l.paymentMethod || 'cash') : '',
+      expenseId: String(l.expenseId || '')
+    }));
   return {
     stockSnapshot: (appState.products || []).map((p) => {
       const opening = Math.max(0, Number(p.openingStock) || 0);
       const purchased = Math.max(0, Number(p.purchasedStock) || 0);
       const sold = Math.max(0, Number(p.soldQty) || 0);
-      const remaining = Math.max(0, opening + purchased - sold);
+      const gift = Math.max(0, Number(p.giftQty) || 0);
+      const remaining = Math.max(0, opening + purchased - sold - gift);
       return {
         category: p.category || 'อื่นๆ',
         name: p.name,
@@ -3056,6 +3073,7 @@ function getClosePondPayload(dateStr) {
         openingStock: opening,
         purchasedStock: purchased,
         soldQty: sold,
+        giftQty: gift,
         remainingStock: remaining,
         cost: Math.max(0, Number(p.cost) || 0),
         price: Math.max(0, Number(p.price) || 0)
@@ -3063,7 +3081,8 @@ function getClosePondPayload(dateStr) {
     }),
     action: 'close_pond',
     summary: { date: dateStr, billCount: bills.length, totalRods, totalFishKg, cashTotal, transferTotal, otherTotal, totalSales, totalProductCost, grossProfit, totalExpenses, netProfit },
-    billDetails
+    billDetails,
+    activityDetails
   };
 }
 
@@ -3324,6 +3343,69 @@ function stripBase64Deep_(val) {
     return out;
   }
   return val;
+}
+
+function appendDailyActivitySnapshot_(ss, dateVal, activityItems) {
+  const dKey = normalizeDateKey_(dateVal || '');
+  const items = Array.isArray(activityItems) ? activityItems : [];
+  if (!dKey || items.length === 0) return false;
+  const actSheet = ss.getSheetByName('รายละเอียดการแจกรางวัล') || ss.insertSheet('รายละเอียดการแจกรางวัล');
+  const headers = [
+    'รหัสรายการ', 'วันที่', 'เวลา', 'ประเภท', 'รายการ',
+    'จำนวน', 'หน่วย', 'มูลค่า/ต้นทุน(บาท)', 'ช่องทางจ่าย',
+    'ผู้รับ/กิจกรรม/หมายเหตุ', 'รหัสรายจ่ายที่ผูก'
+  ];
+  const colCount = headers.length;
+  if (actSheet.getLastRow() === 0 || actSheet.getRange(1, 1).getValue() !== 'รหัสรายการ' || actSheet.getLastColumn() < colCount) {
+    actSheet.getRange(1, 1, 1, colCount).setValues([headers])
+      .setBackground('#6d28d9').setFontColor('#ffffff').setFontWeight('bold')
+      .setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
+    actSheet.setRowHeight(1, 38);
+    actSheet.setFrozenRows(1);
+    const widths = [145, 100, 75, 100, 190, 72, 75, 120, 95, 220, 145];
+    widths.forEach(function(w, i) { actSheet.setColumnWidth(i + 1, w); });
+  }
+
+  // Delete existing rows for this date so re-closing same day replaces cleanly without duplicates
+  if (actSheet.getLastRow() > 1) {
+    const existingDates = actSheet.getRange(2, 2, actSheet.getLastRow() - 1, 1).getValues();
+    for (let r = existingDates.length - 1; r >= 0; r--) {
+      if (normalizeDateKey_(existingDates[r][0]) === dKey) {
+        actSheet.deleteRow(r + 2);
+      }
+    }
+  }
+
+  const startRow = actSheet.getLastRow() + 1;
+  const rows = items.map(function(it) {
+    const recNote = [String(it.recipient || '').trim(), String(it.note || '').trim()].filter(Boolean).join(' • ');
+    return [
+      String(it.id || ''),
+      dKey,
+      String(it.time || ''),
+      String(it.type || ''),
+      String(it.itemName || ''),
+      Math.max(0, Number(it.qty) || 0),
+      String(it.unit || ''),
+      Math.max(0, Number(it.value) || 0),
+      String(it.paymentMethod || ''),
+      recNote,
+      String(it.expenseId || '')
+    ];
+  });
+
+  actSheet.getRange(startRow, 2, rows.length, 1).setNumberFormat('@');
+  actSheet.getRange(startRow, 3, rows.length, 1).setNumberFormat('@');
+  actSheet.getRange(startRow, 1, rows.length, colCount).setValues(rows);
+
+  actSheet.getRange(startRow, 1, rows.length, 4).setHorizontalAlignment('center');
+  actSheet.getRange(startRow, 5, rows.length, 1).setHorizontalAlignment('left');
+  actSheet.getRange(startRow, 6, rows.length, 2).setHorizontalAlignment('center');
+  actSheet.getRange(startRow, 8, rows.length, 1).setHorizontalAlignment('right').setNumberFormat('#,##0.00');
+  actSheet.getRange(startRow, 9, rows.length, 1).setHorizontalAlignment('center');
+  actSheet.getRange(startRow, 10, rows.length, 1).setHorizontalAlignment('left').setWrap(true);
+  actSheet.getRange(startRow, 11, rows.length, 1).setHorizontalAlignment('center');
+  return true;
 }
 
 function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
@@ -4225,8 +4307,9 @@ function doPost(e) {
       // Single Source of Truth: คำนวณยอดสรุปรายวันใหม่ทั้งหมดจากชีท รายละเอียดบิล + บันทึกรายจ่าย เสมอ
       recalcDailySummary_(ss, dateVal);
       const stockSaved = appendDailyStockSnapshot_(ss, dateVal, data.stockSnapshot);
+      const activitySaved = appendDailyActivitySnapshot_(ss, dateVal, data.activityDetails);
       SpreadsheetApp.flush();
-      return ContentService.createTextOutput(JSON.stringify({ ok: true, sheets: { summary: true, bills: true, stock: stockSaved } })).setMimeType(ContentService.MimeType.JSON);
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, sheets: { summary: true, bills: true, stock: stockSaved, activity: activitySaved } })).setMimeType(ContentService.MimeType.JSON);
     } finally {
       lock.releaseLock();
     }
