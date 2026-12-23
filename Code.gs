@@ -968,6 +968,8 @@ function doPost(e) {
       }
 
       let addedSlipRows = false;
+      let slipRowsWritten = 0;
+      let receiptsLinked = 0;
       details.forEach(function(b) {
         const bId = String(b.id || '').trim();
         const bDate = normalizeDateKey_(b.date || dateVal);
@@ -981,12 +983,16 @@ function doPost(e) {
           const receiptFormula = receiptLink ? ('=IMAGE(R' + nextBillRow + ')') : '';
           billsSheet.appendRow([safeCell_(bId), bDate, safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(b.spot), safeCell_(b.type), safeCell_(b.rodsText), safeCell_(b.ordersText), b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, safeCell_(b.paymentMethod), totalReceived, b.change || 0, receiptLink, receiptFormula]);
           billsSheet.getRange(nextBillRow, 2).setNumberFormat('@');
+          if (receiptLink) receiptsLinked += 1;
           existingBillRowMap[bId] = { rowNum: nextBillRow, receiptLink: receiptLink, paidCol: totalReceived };
         } else {
           const ex = existingBillRowMap[bId];
           if (!ex.receiptLink && receiptLink) {
             billsSheet.getRange(ex.rowNum, 18, 1, 2).setValues([[receiptLink, '=IMAGE(R' + ex.rowNum + ')']]);
             ex.receiptLink = receiptLink;
+            receiptsLinked += 1;
+          } else if (ex.receiptLink) {
+            receiptsLinked += 1;
           }
           if (ex.paidCol === 0 && totalReceived > 0) {
             billsSheet.getRange(ex.rowNum, 16).setValue(totalReceived);
@@ -1017,6 +1023,7 @@ function doPost(e) {
             slipSheet.getRange(nextSlipRow, 2).setNumberFormat('@');
             existingSlipKeys.add(cKey);
             addedSlipRows = true;
+            slipRowsWritten += 1;
           });
         } else if (allSlips.length > 0) {
           allSlips.forEach(function(su, si) {
@@ -1031,6 +1038,7 @@ function doPost(e) {
             slipSheet.getRange(nextSlipRow, 2).setNumberFormat('@');
             existingSlipKeys.add(cKey);
             addedSlipRows = true;
+            slipRowsWritten += 1;
           });
         } else {
           const amt = Number(b.grandTotal) || 0;
@@ -1042,6 +1050,7 @@ function doPost(e) {
             slipSheet.getRange(nextSlipRow, 2).setNumberFormat('@');
             existingSlipKeys.add(cKey);
             addedSlipRows = true;
+            slipRowsWritten += 1;
           }
         }
       });
@@ -1076,7 +1085,8 @@ function doPost(e) {
         }
       } catch (bkErr) {}
       SpreadsheetApp.flush();
-      return ContentService.createTextOutput(JSON.stringify({ ok: true, sheets: { summary: true, bills: true, stock: stockSaved, activity: activitySaved, backup: backupSaved } })).setMimeType(ContentService.MimeType.JSON);
+      const slipTotalRows = Math.max(0, slipSheet.getLastRow() - 1);
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, sheets: { summary: true, bills: true, slips: slipRowsWritten > 0 || slipTotalRows > 0, slipRowsWritten: slipRowsWritten, slipsTotal: slipTotalRows, receiptsLinked: receiptsLinked, stock: stockSaved, activity: activitySaved, backup: backupSaved } })).setMimeType(ContentService.MimeType.JSON);
     } finally {
       lock.releaseLock();
     }
