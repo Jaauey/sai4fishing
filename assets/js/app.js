@@ -322,7 +322,6 @@ async function loadStateFromDrive(manual = false) {
     renderExpenses();
     renderCatalog();
     updateDriveSyncStatus(`Drive: โหลดแล้ว ${formatTimeTH(json.savedAt || new Date().toISOString())}`, 'ok');
-    loadTodayKpiFromSheet(false);
     if (manual) showToast('ดึงข้อมูลจาก Google Drive เรียบร้อย');
     return true;
   } catch (e) {
@@ -1466,6 +1465,19 @@ function updateWalkinChangeOnly() {
   }
 }
 
+let weighFishCart = [];
+
+function getWalkinBadgeLabel(bill) {
+  if (
+    bill?.isFishWalkin ||
+    bill?.type === 'fish-walkin' ||
+    (bill?.isWalkin && (Number(bill?.fishWeightKg) > 0 || Number(bill?.fishOnlyRodCount) > 0))
+  ) {
+    return 'ไม่เปิดบิล/ชั่งปลาออก';
+  }
+  return 'ไม่เปิดบิล / ขายหน้าร้าน';
+}
+
 function getWeighFishCalc() {
   const fishWeightKg = Math.max(0, Number(document.getElementById('wf-fish-weight')?.value) || 0);
   const fishOnlyRodCount = Math.max(0, Math.floor(Number(document.getElementById('wf-rod-count')?.value) || 0));
@@ -1477,8 +1489,135 @@ function getWeighFishCalc() {
   const freeFishKg = round2(fishOnlyRodCount * freeFishKgPerRod);
   const chargedFishKg = round2(Math.max(0, fishWeightKg - freeFishKg));
   const fishTotal = round2(chargedFishKg * fishPricePerKg);
-  const grandTotal = round2(Math.max(0, fishTotal - disc));
-  return { fishWeightKg, fishOnlyRodCount, disc, freeFishKg, chargedFishKg, fishPricePerKg, freeFishKgPerRod, fishTotal, grandTotal };
+  const orderTotal = round2(weighFishCart.reduce((s, item) => s + (Number(item.price) || 0) * (Number(item.qty) || 0), 0));
+  const orderCost = round2(weighFishCart.reduce((s, item) => s + (Number(item.cost) || 0) * (Number(item.qty) || 0), 0));
+  const grandTotal = round2(Math.max(0, fishTotal + orderTotal - disc));
+  return { fishWeightKg, fishOnlyRodCount, disc, freeFishKg, chargedFishKg, fishPricePerKg, freeFishKgPerRod, fishTotal, orderTotal, orderCost, grandTotal };
+}
+
+function renderWeighFishProducts() {
+  const listEl = document.getElementById('wf-product-list');
+  if (!listEl) return;
+  const q = (document.getElementById('wf-product-search')?.value || '').trim().toLowerCase();
+  const items = (appState.products || [])
+    .filter((p) => !q || `${p.name || ''} ${p.category || ''}`.toLowerCase().includes(q))
+    .slice()
+    .sort((a, b) => {
+      const ra = getProductRemainingStock(a) > 0 ? 0 : 1;
+      const rb = getProductRemainingStock(b) > 0 ? 0 : 1;
+      if (ra !== rb) return ra - rb;
+      return String(a.name || '').localeCompare(String(b.name || ''), 'th');
+    });
+  if (items.length === 0) {
+    listEl.innerHTML = '<p class="col-span-2 text-center text-[11px] text-slate-400 py-3">ไม่พบสินค้า</p>';
+    return;
+  }
+  listEl.innerHTML = items.map((p) => {
+    const rem = getProductRemainingStock(p);
+    const out = rem <= 0;
+    const inCart = weighFishCart.find((c) => c.productId === p.id);
+    const qtyBadge = inCart ? `<span class="px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[10px] font-bold">x${inCart.qty}</span>` : '';
+    return `
+      <button type="button" ${out ? 'disabled' : `onclick="addWeighFishProduct('${escapeHtml(p.id)}')"`} class="text-left rounded-xl border p-2 transition ${out ? 'border-rose-200 bg-rose-50/70 opacity-70 cursor-not-allowed' : 'border-slate-200 bg-white hover:border-indigo-400 hover:bg-indigo-50/40 cursor-pointer'}">
+        <div class="flex items-start justify-between gap-1">
+          <span class="text-[11px] font-bold text-slate-900 leading-tight line-clamp-1">${escapeHtml(p.name)}</span>
+          ${qtyBadge}
+        </div>
+        <div class="flex items-center justify-between gap-1 mt-1">
+          <span class="text-[11px] font-extrabold text-brand-700 tabular-nums">${formatCurrency(p.price || 0)}</span>
+          ${out
+            ? '<span class="text-[10px] font-bold text-rose-600">สินค้าหมด</span>'
+            : `<span class="text-[10px] text-slate-500 tabular-nums">เหลือ ${rem}</span>`}
+        </div>
+      </button>
+    `;
+  }).join('');
+}
+
+function renderWeighFishCart() {
+  const wrap = document.getElementById('wf-cart-wrap');
+  const listEl = document.getElementById('wf-cart-list');
+  const totLbl = document.getElementById('wf-order-total-label');
+  const orderTotal = round2(weighFishCart.reduce((s, item) => s + (Number(item.price) || 0) * (Number(item.qty) || 0), 0));
+  if (totLbl) totLbl.textContent = formatCurrency(orderTotal);
+  if (!wrap || !listEl) return;
+  wrap.classList.toggle('hidden', weighFishCart.length === 0);
+  if (weighFishCart.length === 0) {
+    listEl.innerHTML = '';
+    return;
+  }
+  listEl.innerHTML = weighFishCart.map((item, idx) => `
+    <div class="flex items-center justify-between gap-2 bg-white rounded-lg border border-indigo-200 px-2.5 py-1.5 text-xs">
+      <div class="min-w-0">
+        <p class="font-bold text-slate-900 truncate">${escapeHtml(item.name)}</p>
+        <p class="text-[10px] text-slate-500 tabular-nums">${formatCurrency(item.price)} x ${item.qty} = ${formatCurrency((Number(item.price) || 0) * (Number(item.qty) || 0))}</p>
+      </div>
+      <div class="flex items-center gap-1 shrink-0">
+        <button type="button" onclick="adjustWeighFishCartQty(${idx}, -1)" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold cursor-pointer">-</button>
+        <span class="w-5 text-center font-extrabold tabular-nums">${item.qty}</span>
+        <button type="button" onclick="adjustWeighFishCartQty(${idx}, 1)" class="w-7 h-7 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-800 font-bold cursor-pointer">+</button>
+        <button type="button" onclick="removeWeighFishCartItem(${idx})" class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold cursor-pointer">×</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function addWeighFishProduct(productId) {
+  const p = (appState.products || []).find((x) => String(x.id) === String(productId));
+  if (!p) return;
+  const rem = getProductRemainingStock(p);
+  if (rem <= 0) {
+    showToast(`สินค้าหมด: ${p.name}`, 'error');
+    return;
+  }
+  const ex = weighFishCart.find((c) => c.productId === p.id);
+  const nextQty = (ex ? ex.qty : 0) + 1;
+  if (nextQty > rem) {
+    showToast(`สต๊อก ${p.name} คงเหลือ ${rem} ${p.unit || 'ชิ้น'}`, 'error');
+    return;
+  }
+  if (ex) {
+    ex.qty = nextQty;
+  } else {
+    weighFishCart.push({
+      productId: p.id,
+      name: p.name,
+      price: Number(p.price) || 0,
+      cost: Number(p.cost) || 0,
+      qty: 1
+    });
+  }
+  renderWeighFishProducts();
+  renderWeighFishCart();
+  updateWeighFishPreview();
+}
+
+function adjustWeighFishCartQty(idx, delta) {
+  const item = weighFishCart[idx];
+  if (!item) return;
+  const next = item.qty + delta;
+  if (next <= 0) {
+    weighFishCart.splice(idx, 1);
+  } else {
+    const p = (appState.products || []).find((x) => String(x.id) === String(item.productId));
+    const rem = p ? getProductRemainingStock(p) : Infinity;
+    if (delta > 0 && next > rem) {
+      showToast(`สต๊อก ${item.name} คงเหลือ ${rem} ${p?.unit || 'ชิ้น'}`, 'error');
+      return;
+    }
+    item.qty = next;
+  }
+  renderWeighFishProducts();
+  renderWeighFishCart();
+  updateWeighFishPreview();
+}
+
+function removeWeighFishCartItem(idx) {
+  if (!weighFishCart[idx]) return;
+  weighFishCart.splice(idx, 1);
+  renderWeighFishProducts();
+  renderWeighFishCart();
+  updateWeighFishPreview();
 }
 
 function updateWeighFishPreview() {
@@ -1487,7 +1626,7 @@ function updateWeighFishPreview() {
   const sumEl = document.getElementById('wf-calc-summary');
   const totEl = document.getElementById('wf-total-amount');
   if (rateEl) rateEl.textContent = `ฟรี ${formatKg(fc.freeFishKgPerRod)} กก./คัน • เกิน ${formatCurrency(fc.fishPricePerKg)}/กก.`;
-  if (sumEl) sumEl.textContent = `ฟรี ${formatKg(fc.freeFishKg)} กก. • เกิน ${formatKg(fc.chargedFishKg)} กก. = ${formatCurrency(fc.fishTotal)} • ค่าคันเบ็ด ฿0`;
+  if (sumEl) sumEl.textContent = `ฟรี ${formatKg(fc.freeFishKg)} กก. • เกิน ${formatKg(fc.chargedFishKg)} กก. = ${formatCurrency(fc.fishTotal)} • สินค้า ${formatCurrency(fc.orderTotal)} • ค่าคันเบ็ด ฿0`;
   if (totEl) totEl.textContent = formatCurrency(fc.grandTotal);
 }
 
@@ -1496,10 +1635,15 @@ function openWeighFishModal() {
   const fwEl = document.getElementById('wf-fish-weight');
   const rcEl = document.getElementById('wf-rod-count');
   const discEl = document.getElementById('wf-discount');
+  const searchEl = document.getElementById('wf-product-search');
   if (noteEl) noteEl.value = '';
   if (fwEl) fwEl.value = '0';
   if (rcEl) rcEl.value = '0';
   if (discEl) discEl.value = '0';
+  if (searchEl) searchEl.value = '';
+  weighFishCart = [];
+  renderWeighFishProducts();
+  renderWeighFishCart();
   updateWeighFishPreview();
   openModal('modal-weigh-fish');
 }
@@ -1527,10 +1671,19 @@ function adjustWeighFishRods(delta) {
 
 function submitWeighFish(mode = 'instant') {
   const fc = getWeighFishCalc();
-  if (fc.fishWeightKg <= 0) {
-    showToast('กรุณาระบุน้ำหนักปลาชั่งออกมากกว่า 0 กก.', 'error');
+  if (fc.fishWeightKg <= 0 && weighFishCart.length === 0) {
+    showToast('กรุณาระบุน้ำหนักปลาชั่งออกหรือเลือกสินค้าอย่างน้อย 1 รายการ', 'error');
     return;
   }
+  const ordersSnapshot = weighFishCart.map((item) => ({
+    productId: item.productId,
+    name: item.name,
+    price: Number(item.price) || 0,
+    cost: Number(item.cost) || 0,
+    qty: Number(item.qty) || 1,
+    paidQty: 0,
+    paid: false
+  }));
   const note = (document.getElementById('wf-note')?.value || '').trim();
   if (mode === 'pending') {
     const billNo = String(appState.billCounter || 1).padStart(3, '0');
@@ -1542,10 +1695,11 @@ function submitWeighFish(mode = 'instant') {
       spot: '',
       type: 'unassigned',
       isUnassigned: true,
+      isFishWalkin: true,
       openedAt: new Date().toISOString(),
       rods: [],
       fishOnlyRodCount: fc.fishOnlyRodCount,
-      orders: [],
+      orders: ordersSnapshot,
       paymentLogs: [],
       fishWeightKg: fc.fishWeightKg,
       discount: fc.disc
@@ -1553,27 +1707,39 @@ function submitWeighFish(mode = 'instant') {
     appState.activeBills.unshift(pendingBill);
     selectedBillId = pendingBill.id;
     if (billFilter === 'rods-only' || billFilter === 'with-orders') billFilter = 'all';
+    weighFishCart = [];
     saveState();
     closeModal('modal-weigh-fish');
     renderHeaderAndKPIs();
     setBillFilter(billFilter);
     switchTab('bills');
-    showToast(`พักรายการชั่งปลาออก #${billNo} เรียบร้อย`);
+    showToast(`พักรายการไม่เปิดบิล/ชั่งปลาออก #${billNo} เรียบร้อย`);
     return;
   }
-  const itemsForModal = [{
-    name: `ปลาชั่งออก ${formatKg(fc.fishWeightKg)} กก. (สิทธิ์ ${fc.fishOnlyRodCount} คัน • ฟรี ${formatKg(fc.freeFishKg)} กก. • ไม่คิดค่าคันเบ็ด)`,
-    qty: 1,
-    price: fc.fishTotal,
-    total: fc.fishTotal
-  }];
+  const itemsForModal = [];
+  if (fc.fishWeightKg > 0 || fc.fishOnlyRodCount > 0) {
+    itemsForModal.push({
+      name: `ปลาชั่งออก ${formatKg(fc.fishWeightKg)} กก. (สิทธิ์ ${fc.fishOnlyRodCount} คัน • ฟรี ${formatKg(fc.freeFishKg)} กก. • ไม่คิดค่าคันเบ็ด)`,
+      qty: 1,
+      price: fc.fishTotal,
+      total: fc.fishTotal
+    });
+  }
+  ordersSnapshot.forEach((item) => {
+    itemsForModal.push({
+      name: item.name,
+      qty: item.qty,
+      price: item.price,
+      total: round2(item.price * item.qty)
+    });
+  });
   if (fc.disc > 0) {
     itemsForModal.push({ name: 'ส่วนลด', qty: 1, price: -fc.disc, total: -fc.disc });
   }
   openMidPaymentModal({
     type: 'walkin',
-    title: 'ชำระเงินชั่งปลาออก (ไม่เก็บค่าคันเบ็ด)',
-    subtitle: note || `ปลา ${formatKg(fc.fishWeightKg)} กก. • สิทธิ์ ${fc.fishOnlyRodCount} คัน`,
+    title: 'ชำระเงินไม่เปิดบิล/ชั่งปลาออก',
+    subtitle: note || `ปลา ${formatKg(fc.fishWeightKg)} กก. • สิทธิ์ ${fc.fishOnlyRodCount} คัน${ordersSnapshot.length > 0 ? ` • สินค้า ${ordersSnapshot.length} รายการ` : ''}`,
     items: itemsForModal,
     amount: fc.grandTotal,
     confirmLabel: 'ยืนยันรับชำระ & บันทึกบิล',
@@ -1588,10 +1754,11 @@ function submitWeighFish(mode = 'instant') {
           spot: '',
           type: 'unassigned',
           isUnassigned: true,
+          isFishWalkin: true,
           openedAt: new Date().toISOString(),
           rods: [],
           fishOnlyRodCount: fc.fishOnlyRodCount,
-          orders: [],
+          orders: ordersSnapshot,
           paymentLogs: [],
           fishWeightKg: fc.fishWeightKg,
           discount: fc.disc
@@ -1599,28 +1766,31 @@ function submitWeighFish(mode = 'instant') {
         appState.activeBills.unshift(pendingBill);
         selectedBillId = pendingBill.id;
         if (billFilter === 'rods-only' || billFilter === 'with-orders') billFilter = 'all';
+        weighFishCart = [];
         saveState();
         closeModal('modal-weigh-fish');
         renderHeaderAndKPIs();
         setBillFilter(billFilter);
         switchTab('bills');
-        showToast(`บันทึกรายการชั่งปลาออก #${billNo} ไว้ในบิลที่เปิดอยู่แล้ว (ยังไม่ชำระ)`);
+        showToast(`บันทึกรายการไม่เปิดบิล/ชั่งปลาออก #${billNo} ไว้ในบิลที่เปิดอยู่แล้ว (ยังไม่ชำระ)`);
         return;
       }
+      const paidOrders = ordersSnapshot.map((o) => ({ ...o, paidQty: o.qty, paid: true }));
       const paidFish = {
         id: 'walkin-' + Date.now(),
         billNo,
-        customerName: note || 'ชั่งปลาออก (ไม่เก็บค่าคันเบ็ด)',
+        customerName: note || 'ไม่เปิดบิล/ชั่งปลาออก',
         spot: '',
-        type: 'walkin',
+        type: 'fish-walkin',
         isWalkin: true,
+        isFishWalkin: true,
         rods: [],
         fishOnlyRodCount: fc.fishOnlyRodCount,
-        orders: [],
+        orders: paidOrders,
         fishWeightKg: fc.fishWeightKg,
         rodTotal: 0,
-        orderTotal: 0,
-        orderCost: 0,
+        orderTotal: fc.orderTotal,
+        orderCost: fc.orderCost,
         fishTotal: fc.fishTotal,
         discount: fc.disc,
         grandTotal: fc.grandTotal,
@@ -1631,10 +1801,14 @@ function submitWeighFish(mode = 'instant') {
         slipImageUrl: payment.slipImageUrl || ''
       };
       appState.paidBills.unshift(paidFish);
+      if (paidOrders.length > 0 && typeof applyBillSalesToStock === 'function') {
+        applyBillSalesToStock(paidFish);
+      }
+      weighFishCart = [];
       saveState();
       closeModal('modal-weigh-fish');
       renderHeaderAndKPIs();
-      showToast(`รับชำระค่าปลา ${formatCurrency(fc.grandTotal)} (#${billNo}) เรียบร้อย`);
+      showToast(`รับชำระไม่เปิดบิล/ชั่งปลาออก ${formatCurrency(fc.grandTotal)} (#${billNo}) เรียบร้อย`);
     }
   });
 }
@@ -2174,7 +2348,7 @@ async function generateReceiptImageDataUrl(bill) {
   bx += bnoW + 8;
 
   if (bill?.isWalkin) {
-    const typeTxt = 'ไม่เปิดบิล / ขายหน้าร้าน';
+    const typeTxt = getWalkinBadgeLabel(bill);
     ctx.font = `bold 12px ${fontSans}`;
     const tw = ctx.measureText(typeTxt).width + 18;
     drawRoundRect_(ctx, bx, y, tw, 22, 6, '#e0e7ff', null);
@@ -2491,14 +2665,17 @@ function mapSheetPaymentMethod(label) {
 
 function normalizeSheetBillRow(row) {
   const dateStr = String(row.date || '').trim();
-  const isWalkin = String(row.type || '').includes('ไม่เปิดบิล') || String(row.type || '').includes('walkin');
+  const rawType = String(row.type || '');
+  const isFishWalkin = rawType.includes('ชั่งปลาออก');
+  const isWalkin = rawType.includes('ไม่เปิดบิล') || rawType.includes('walkin') || isFishWalkin;
   return {
     id: String(row.id || ''),
     billNo: String(row.billNo || '-'),
     customerName: String(row.customerName || 'ลูกค้า'),
     spot: String(row.spot || ''),
     isWalkin,
-    type: isWalkin ? 'walkin' : 'standard',
+    isFishWalkin,
+    type: isFishWalkin ? 'fish-walkin' : (isWalkin ? 'walkin' : 'standard'),
     rods: [],
     orders: [],
     rodsText: String(row.rodsText || ''),
@@ -2615,7 +2792,7 @@ function renderHistory() {
         <div class="min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
             <span class="text-xs font-extrabold text-brand-700">#${escapeHtml(b.billNo)}</span>
-            ${b.isWalkin ? '<span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[10px] font-bold">ไม่เปิดบิล / ขายหน้าร้าน</span>' : ''}
+            ${b.isWalkin ? `<span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[10px] font-bold">${escapeHtml(getWalkinBadgeLabel(b))}</span>` : ''}
             <span class="text-[11px] text-slate-400">${toLocalDateStr(b.paidAt)} • ${paymentMethodLabel(b.paymentMethod)}</span>
           </div>
           <p class="text-sm font-bold text-slate-900 mt-0.5 truncate">${escapeHtml(b.customerName)}</p>
@@ -2652,7 +2829,7 @@ function openPaidBillDetailModal(billId) {
   document.getElementById('pbd-bill-no').textContent = `#${b.billNo || '-'}`;
   const badge = document.getElementById('pbd-type-badge');
   if (b.isWalkin) {
-    badge.textContent = 'ไม่เปิดบิล / ขายหน้าร้าน';
+    badge.textContent = getWalkinBadgeLabel(b);
     badge.classList.remove('hidden');
   } else {
     badge.classList.add('hidden');
@@ -2841,7 +3018,7 @@ function getClosePondPayload(dateStr) {
       billNo: b.billNo,
       customerName: b.customerName,
       spot: b.spot || '',
-      type: b.isWalkin ? 'ขายหน้าร้าน' : 'บิลปกติ',
+      type: b.isWalkin ? (getWalkinBadgeLabel(b) === 'ไม่เปิดบิล/ชั่งปลาออก' ? 'ไม่เปิดบิล/ชั่งปลาออก' : 'ขายหน้าร้าน') : 'บิลปกติ',
       rodsText: [
         ...(b.rods || []).map((r) => `${r.name} x${r.qty}`),
         ...(Number(b.fishOnlyRodCount) > 0 ? [`สิทธิ์ปลาฟรี (ไม่คิดค่าคันเบ็ด) x${Number(b.fishOnlyRodCount)}`] : [])
@@ -3042,7 +3219,6 @@ async function handleClosePondSendClick() {
     renderHistory();
     renderClosePondSummary();
     if (typeof renderStockTable === 'function') renderStockTable();
-    loadTodayKpiFromSheet(false);
     setClosePondStatus(`ส่งเข้า Google Sheet เรียบร้อย (รวมสต๊อกประจำวัน) ยกยอดคงเหลือไปวันถัดไปแล้ว และลบบิล ${deletedCount} บิล`);
   } catch (e) {
     setClosePondStatus('ส่งไม่สำเร็จ: ' + e.message, true);
@@ -4174,7 +4350,6 @@ async function syncExpenseToSheet(expId) {
     saveState();
     renderHeaderAndKPIs();
     renderExpenses();
-    loadTodayKpiFromSheet(false);
     showToast(json.duplicate ? 'รายการนี้ถูกซิงก์ไปแล้ว' : 'ซิงก์รายจ่าย & ภาพบิลเข้า Google Sheet แล้ว');
     return true;
   } catch (e) {
@@ -4981,7 +5156,8 @@ function getProductRemainingStock(p) {
   const opening = Math.max(0, Number(p?.openingStock) || 0);
   const purchased = Math.max(0, Number(p?.purchasedStock) || 0);
   const sold = Math.max(0, Number(p?.soldQty) || 0);
-  return Math.max(0, opening + purchased - sold);
+  const gift = Math.max(0, Number(p?.giftQty) || 0);
+  return Math.max(0, opening + purchased - sold - gift);
 }
 
 function ensureStockDailyRollover() {
@@ -4998,7 +5174,8 @@ function ensureStockDailyRollover() {
     const opening = Number(p.openingStock) || 0;
     const purchased = Number(p.purchasedStock) || 0;
     const sold = Number(p.soldQty) || 0;
-    const remain = Math.max(0, opening + purchased - sold);
+    const gift = Number(p.giftQty) || 0;
+    const remain = Math.max(0, opening + purchased - sold - gift);
     p.openingStock = remain;
     p.purchasedStock = 0;
     p.soldQty = 0;
@@ -5600,7 +5777,6 @@ function initApp() {
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && appState?.settings?.webhookUrl && !isDriveSyncing) {
       loadStateFromDrive(false);
-      loadTodayKpiFromSheet(false);
     }
   });
 }
