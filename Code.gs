@@ -22,6 +22,17 @@ function toDriveThumbnailUrl_(raw) {
   return id ? ('https://drive.google.com/thumbnail?id=' + id + '&sz=w600') : s;
 }
 
+function timingSafeEqual_(a, b) {
+  const sa = String(a || '');
+  const sb = String(b || '');
+  const len = Math.max(sa.length, sb.length);
+  let diff = sa.length ^ sb.length;
+  for (let i = 0; i < len; i++) {
+    diff |= (sa.charCodeAt(i) || 0) ^ (sb.charCodeAt(i) || 0);
+  }
+  return diff === 0;
+}
+
 function safeCell_(val) {
   if (val === null || val === undefined) return '';
   if (typeof val === 'number' || typeof val === 'boolean') return val;
@@ -367,8 +378,26 @@ function doPost(e) {
     if (action !== 'ping' && action !== 'close_pond' && action !== 'save_state' && action !== 'load_state' && action !== 'upload_image' && action !== 'daily_kpi' && action !== 'sync_stock' && action !== 'load_stock' && action !== 'load_history' && action !== 'expense') {
       return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'ไม่รองรับคำสั่ง: ' + action })).setMimeType(ContentService.MimeType.JSON);
     }
+    const expectedToken = String(PropertiesService.getScriptProperties().getProperty('API_TOKEN') || '').trim();
     if (action === 'ping') {
-      return ContentService.createTextOutput(JSON.stringify({ ok: true, message: 'pong' })).setMimeType(ContentService.MimeType.JSON);
+      const providedPing = String(data.token || '').trim();
+      const tokenValid = !expectedToken || (!!providedPing && timingSafeEqual_(providedPing, expectedToken));
+      return ContentService.createTextOutput(JSON.stringify({
+        ok: true,
+        message: 'pong',
+        tokenRequired: !!expectedToken,
+        tokenValid: tokenValid
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+    if (expectedToken) {
+      const providedToken = String(data.token || '').trim();
+      if (!providedToken || !timingSafeEqual_(providedToken, expectedToken)) {
+        return ContentService.createTextOutput(JSON.stringify({
+          ok: false,
+          code: 'UNAUTHORIZED',
+          error: 'รหัส API Token ไม่ถูกต้องหรือยังไม่ได้ตั้งค่าในเครื่องนี้'
+        })).setMimeType(ContentService.MimeType.JSON);
+      }
     }
 
     const APP_ROOT_FOLDER_ID = '1kTfL7rUI8XGrpx_6mdfOjalxhaK0-Ql9';
