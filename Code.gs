@@ -140,7 +140,35 @@ function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
     widths.forEach(function(w, i) { stockSheet.setColumnWidth(i + 1, w); });
   }
 
-  // Delete existing rows for this date so re-closing same day replaces cleanly without duplicates
+  // Read existing same-day rows so closing twice on the same day merges/accumulates
+  // instead of wiping out earlier purchased/sold/gift counts (or overwriting with all zeros).
+  const existingByName = {};
+  let hasExistingForDate = false;
+  if (stockSheet.getLastRow() > 1) {
+    const existingVals = stockSheet.getRange(2, 1, stockSheet.getLastRow() - 1, 8).getValues();
+    for (let r = 0; r < existingVals.length; r++) {
+      if (normalizeDateKey_(existingVals[r][0]) === dKey) {
+        hasExistingForDate = true;
+        const eName = String(existingVals[r][2] || '').trim();
+        if (eName) {
+          existingByName[eName] = {
+            openingStock: Math.max(0, Number(existingVals[r][4]) || 0),
+            purchasedStock: Math.max(0, Number(existingVals[r][5]) || 0),
+            soldQty: Math.max(0, Number(existingVals[r][6]) || 0),
+            giftQty: Math.max(0, Number(existingVals[r][7]) || 0)
+          };
+        }
+      }
+    }
+  }
+  const incomingHasActivity = items.some(function(it) {
+    return (Number(it.purchasedStock) || 0) > 0 || (Number(it.soldQty) || 0) > 0 || (Number(it.giftQty) || 0) > 0;
+  });
+  if (hasExistingForDate && !incomingHasActivity) {
+    return true;
+  }
+
+  // Delete existing rows for this date before writing merged snapshot
   if (stockSheet.getLastRow() > 1) {
     const existingDates = stockSheet.getRange(2, 1, stockSheet.getLastRow() - 1, 1).getValues();
     for (let r = existingDates.length - 1; r >= 0; r--) {
@@ -153,10 +181,12 @@ function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
   const startRow = stockSheet.getLastRow() + 1;
   const rows = items.map(function(it, idx) {
     const r = startRow + idx;
-    const opening = Math.max(0, Number(it.openingStock) || 0);
-    const purchased = Math.max(0, Number(it.purchasedStock) || 0);
-    const sold = Math.max(0, Number(it.soldQty) || 0);
-    const gift = Math.max(0, Number(it.giftQty) || 0);
+    const pName = String(it.name || '').trim();
+    const prev = pName && existingByName[pName] ? existingByName[pName] : null;
+    const opening = prev ? prev.openingStock : Math.max(0, Number(it.openingStock) || 0);
+    const purchased = (prev ? prev.purchasedStock : 0) + Math.max(0, Number(it.purchasedStock) || 0);
+    const sold = (prev ? prev.soldQty : 0) + Math.max(0, Number(it.soldQty) || 0);
+    const gift = (prev ? prev.giftQty : 0) + Math.max(0, Number(it.giftQty) || 0);
     const cost = Math.max(0, Number(it.cost) || 0);
     const price = Math.max(0, Number(it.price) || 0);
     return [
