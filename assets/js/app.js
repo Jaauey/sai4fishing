@@ -3218,7 +3218,7 @@ function clearClosePondHistory() {
 
 // ปิดบ่อตกปลา & Google Apps Script
 function openClosePondModal() {
-  document.getElementById('cp-date').value = getYesterdayDateStr();
+  document.getElementById('cp-date').value = getTodayDateStr();
   document.getElementById('cp-webhook-url').value = appState.settings.webhookUrl || '';
   document.getElementById('cp-status-banner').classList.add('hidden');
   renderClosePondSummary();
@@ -4828,7 +4828,7 @@ function doPost(e) {
 // รายจ่าย & เติมสต๊อก
 function openExpenseModal() {
   renderExpenseCategoryOptions();
-  document.getElementById('exp-date').value = getYesterdayDateStr();
+  document.getElementById('exp-date').value = getTodayDateStr();
   document.getElementById('exp-title').value = '';
   document.getElementById('exp-amount').value = '';
   document.getElementById('exp-note').value = '';
@@ -6905,8 +6905,13 @@ function deleteActivityLog(logId) {
 
 document.addEventListener('DOMContentLoaded', () => {
   const y = getYesterdayDateStr();
-  ['history-date-filter', 'stock-date-filter', 'act-date-filter', 'cp-date', 'exp-date'].forEach((id) => {
+  const t = getTodayDateStr();
+  ['history-date-filter', 'stock-date-filter'].forEach((id) => {
     const el = document.getElementById(id);
     if (el && !el.value) el.value = y;
+  });
+  ['act-date-filter', 'cp-date', 'exp-date'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el && !el.value) el.value = t;
   });
 });
