@@ -4,7 +4,7 @@ const DEFAULT_STATE = {
     pondName: 'บ่อตกปลาสาย 4 ฟิชชิ่ง',
     fishPricePerKg: 70,
     freeFishKgPerRod: 1,
-    webhookUrl: 'https://script.google.com/macros/s/AKfycbwnm-QmD0o61AzoXJybydxw5Gzpe9U6GQYsNeCo_QbjhJlCHYmSDk9qqb5pS2bWhVPX/exec'
+    webhookUrl: 'https://script.google.com/macros/s/AKfycbwvB7F66EBvbs4rlx-B3ixsAVxSa-_VP3o-nkymcMXMxeb-lkvZ5tTU2IUSAHEEVtD_hQ/exec'
   },
   rodTypes: [
     { id: 'rod-normal', name: 'คันเบ็ดปกติ', price: 150 },
@@ -5026,9 +5026,11 @@ async function testSettingsWebhook() {
     const res = await apiPost(url, { action: 'ping' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
-    const tokMsg = json.tokenRequired
-      ? (json.tokenValid ? ' (API Token ถูกต้อง ✅)' : ' (แต่ API Token ไม่ถูกต้องหรือยังไม่ได้กรอก ❌)')
-      : ' (ยังไม่ได้เปิดใช้ API_TOKEN ใน Script Properties)';
+    const tokMsg = json.tokenRequired === undefined
+      ? ' (⚠️ Code.gs เวอร์ชันเก่ายังไม่รองรับ API Token)'
+      : (json.tokenRequired
+          ? (json.tokenValid ? ' (API Token ถูกต้อง ✅)' : ' (แต่ API Token ไม่ถูกต้องหรือยังไม่ได้กรอก ❌)')
+          : ' (ยังไม่ได้เปิดใช้ API_TOKEN ใน Script Properties)');
     setSettingsWebhookStatus(json.ok ? `✅ เชื่อมต่อสำเร็จ!${tokMsg}` : (json.error || 'การเชื่อมต่อผิดพลาด'), !json.ok || (json.tokenRequired && !json.tokenValid));
   } catch (e) {
     setSettingsWebhookStatus('เชื่อมต่อไม่สำเร็จ: ' + e.message, true);
@@ -5146,9 +5148,8 @@ function openApiTokenPromptModal(reasonText = '') {
 }
 
 function dismissApiTokenPrompt() {
-  apiTokenPromptOpen = false;
-  apiTokenPromptDismissed = true;
-  closeModal('modal-api-token-prompt');
+  // ปิดการข้ามชั่วคราว — ต้องกรอก API Token ที่ถูกต้องก่อนเข้าใช้งานเสมอ
+  return;
 }
 
 function toggleApiTokenPromptVisibility() {
@@ -5162,7 +5163,7 @@ function toggleApiTokenPromptVisibility() {
 
 function handleApiUnauthorizedIfNeeded(json) {
   if (json && json.code === 'UNAUTHORIZED') {
-    if (!apiTokenPromptOpen && !apiTokenPromptDismissed) {
+    if (!apiTokenPromptOpen) {
       openApiTokenPromptModal('รหัสผ่าน (API Token) ไม่ถูกต้องหรือเครื่องนี้ยังไม่ได้ใส่รหัส กรุณากรอกเพื่อเชื่อมต่อระบบ');
     }
     return true;
@@ -5177,7 +5178,7 @@ async function checkApiTokenOnStartup() {
     const res = await apiPost(url, { action: 'ping' });
     if (!res.ok) return false;
     const json = await res.json();
-    if (json && json.tokenRequired && !json.tokenValid && !apiTokenPromptDismissed) {
+    if (json && json.tokenRequired && !json.tokenValid) {
       openApiTokenPromptModal(
         getLocalApiToken()
           ? 'รหัสผ่าน (API Token) ที่บันทึกไว้ในเครื่องนี้ไม่ถูกต้อง กรุณากรอกรหัสใหม่'
@@ -5228,7 +5229,7 @@ async function submitApiTokenPrompt() {
   } catch (e) {
     setApiTokenPromptStatus('เชื่อมต่อไม่สำเร็จ: ' + e.message, true);
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = 'ยืนยัน & เชื่อมต่อ'; }
+    if (btn) { btn.disabled = false; btn.textContent = 'ยืนยัน & เข้าใช้งาน'; }
   }
 }
 
