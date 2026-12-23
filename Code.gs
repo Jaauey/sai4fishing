@@ -37,6 +37,69 @@ function stripBase64Deep_(val) {
   return val;
 }
 
+function appendDailyActivitySnapshot_(ss, dateVal, activityItems) {
+  const dKey = normalizeDateKey_(dateVal || '');
+  const items = Array.isArray(activityItems) ? activityItems : [];
+  if (!dKey || items.length === 0) return false;
+  const actSheet = ss.getSheetByName('รายละเอียดการแจกรางวัล') || ss.insertSheet('รายละเอียดการแจกรางวัล');
+  const headers = [
+    'รหัสรายการ', 'วันที่', 'เวลา', 'ประเภท', 'รายการ',
+    'จำนวน', 'หน่วย', 'มูลค่า/ต้นทุน(บาท)', 'ช่องทางจ่าย',
+    'ผู้รับ/กิจกรรม/หมายเหตุ', 'รหัสรายจ่ายที่ผูก'
+  ];
+  const colCount = headers.length;
+  if (actSheet.getLastRow() === 0 || actSheet.getRange(1, 1).getValue() !== 'รหัสรายการ' || actSheet.getLastColumn() < colCount) {
+    actSheet.getRange(1, 1, 1, colCount).setValues([headers])
+      .setBackground('#6d28d9').setFontColor('#ffffff').setFontWeight('bold')
+      .setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
+    actSheet.setRowHeight(1, 38);
+    actSheet.setFrozenRows(1);
+    const widths = [145, 100, 75, 100, 190, 72, 75, 120, 95, 220, 145];
+    widths.forEach(function(w, i) { actSheet.setColumnWidth(i + 1, w); });
+  }
+
+  // Delete existing rows for this date so re-closing same day replaces cleanly without duplicates
+  if (actSheet.getLastRow() > 1) {
+    const existingDates = actSheet.getRange(2, 2, actSheet.getLastRow() - 1, 1).getValues();
+    for (let r = existingDates.length - 1; r >= 0; r--) {
+      if (normalizeDateKey_(existingDates[r][0]) === dKey) {
+        actSheet.deleteRow(r + 2);
+      }
+    }
+  }
+
+  const startRow = actSheet.getLastRow() + 1;
+  const rows = items.map(function(it) {
+    const recNote = [String(it.recipient || '').trim(), String(it.note || '').trim()].filter(Boolean).join(' • ');
+    return [
+      String(it.id || ''),
+      dKey,
+      String(it.time || ''),
+      String(it.type || ''),
+      String(it.itemName || ''),
+      Math.max(0, Number(it.qty) || 0),
+      String(it.unit || ''),
+      Math.max(0, Number(it.value) || 0),
+      String(it.paymentMethod || ''),
+      recNote,
+      String(it.expenseId || '')
+    ];
+  });
+
+  actSheet.getRange(startRow, 2, rows.length, 1).setNumberFormat('@');
+  actSheet.getRange(startRow, 3, rows.length, 1).setNumberFormat('@');
+  actSheet.getRange(startRow, 1, rows.length, colCount).setValues(rows);
+
+  actSheet.getRange(startRow, 1, rows.length, 4).setHorizontalAlignment('center');
+  actSheet.getRange(startRow, 5, rows.length, 1).setHorizontalAlignment('left');
+  actSheet.getRange(startRow, 6, rows.length, 2).setHorizontalAlignment('center');
+  actSheet.getRange(startRow, 8, rows.length, 1).setHorizontalAlignment('right').setNumberFormat('#,##0.00');
+  actSheet.getRange(startRow, 9, rows.length, 1).setHorizontalAlignment('center');
+  actSheet.getRange(startRow, 10, rows.length, 1).setHorizontalAlignment('left').setWrap(true);
+  actSheet.getRange(startRow, 11, rows.length, 1).setHorizontalAlignment('center');
+  return true;
+}
+
 function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
   const dKey = normalizeDateKey_(dateVal || '');
   const items = Array.isArray(stockItems) ? stockItems : [];
@@ -936,8 +999,9 @@ function doPost(e) {
       // Single Source of Truth: คำนวณยอดสรุปรายวันใหม่ทั้งหมดจากชีท รายละเอียดบิล + บันทึกรายจ่าย เสมอ
       recalcDailySummary_(ss, dateVal);
       const stockSaved = appendDailyStockSnapshot_(ss, dateVal, data.stockSnapshot);
+      const activitySaved = appendDailyActivitySnapshot_(ss, dateVal, data.activityDetails);
       SpreadsheetApp.flush();
-      return ContentService.createTextOutput(JSON.stringify({ ok: true, sheets: { summary: true, bills: true, stock: stockSaved } })).setMimeType(ContentService.MimeType.JSON);
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, sheets: { summary: true, bills: true, stock: stockSaved, activity: activitySaved } })).setMimeType(ContentService.MimeType.JSON);
     } finally {
       lock.releaseLock();
     }
