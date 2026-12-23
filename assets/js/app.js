@@ -155,7 +155,7 @@ function loadState() {
     return {
       ...structuredClone(DEFAULT_STATE),
       ...parsed,
-      settings: { ...DEFAULT_STATE.settings, ...(parsed.settings || {}), pondName: (!parsed.settings?.pondName || parsed.settings.pondName === 'บ่อตกปลาสุขใจ') ? DEFAULT_STATE.settings.pondName : parsed.settings.pondName, webhookUrl: (parsed.settings?.webhookUrl || '').trim() || DEFAULT_STATE.settings.webhookUrl },
+      settings: { ...DEFAULT_STATE.settings, ...(parsed.settings || {}), pondName: (!parsed.settings?.pondName || parsed.settings.pondName === 'บ่อตกปลาสุขใจ') ? DEFAULT_STATE.settings.pondName : parsed.settings.pondName, webhookUrl: ((parsed.settings?.webhookUrl || '').trim() && !parsed.settings.webhookUrl.includes('AKfycbwnm-QmD0o61AzoXJybydxw5Gzpe9U6GQYsNeCo_QbjhJlCHYmSDk9qqb5pS2bWhVPX')) ? parsed.settings.webhookUrl.trim() : DEFAULT_STATE.settings.webhookUrl },
       rodTypes: Array.isArray(parsed.rodTypes) && parsed.rodTypes.length ? parsed.rodTypes : structuredClone(DEFAULT_STATE.rodTypes),
       categories: Array.isArray(parsed.categories) && parsed.categories.length ? parsed.categories : structuredClone(DEFAULT_STATE.categories),
       expenseCategories: Array.isArray(parsed.expenseCategories) && parsed.expenseCategories.length ? parsed.expenseCategories : structuredClone(DEFAULT_STATE.expenseCategories),
@@ -3167,13 +3167,16 @@ async function handleClosePondSendClick() {
   try {
     const dayBills = (appState.paidBills || []).filter((b) => toLocalDateStr(b.paidAt) === dateStr);
     let generatedAny = false;
+    let failedReceiptCount = 0;
+    let failedSlipCount = 0;
     for (let i = 0; i < dayBills.length; i++) {
       const billObj = dayBills[i];
       if (typeof billObj.slipImageUrl === 'string' && billObj.slipImageUrl.startsWith('data:image/')) {
         try {
           const up = await uploadImageDataUrlToDrive(billObj.slipImageUrl, `slip_co_${billObj.billNo || Date.now()}.jpg`, 'สลิปโอนเงิน_บ่อตกปลาสาย4');
           if (up && up.imageUrl) { billObj.slipImageUrl = up.imageUrl; generatedAny = true; }
-        } catch (err) { console.warn('Slip upload failed:', err); }
+          else failedSlipCount += 1;
+        } catch (err) { failedSlipCount += 1; console.warn('Slip upload failed:', err); }
       }
       if (Array.isArray(billObj.paymentLogs)) {
         for (let j = 0; j < billObj.paymentLogs.length; j++) {
@@ -3182,13 +3185,15 @@ async function handleClosePondSendClick() {
             try {
               const up = await uploadImageDataUrlToDrive(lg.slipImageUrl, `slip_mp_${billObj.billNo || i}_${j}_${Date.now()}.jpg`, 'สลิปโอนเงิน_บ่อตกปลาสาย4');
               if (up && up.imageUrl) { lg.slipImageUrl = up.imageUrl; generatedAny = true; }
-            } catch (err) { console.warn('Mid-day slip upload failed:', err); }
+              else failedSlipCount += 1;
+            } catch (err) { failedSlipCount += 1; console.warn('Mid-day slip upload failed:', err); }
           }
         }
       }
       if (!billObj.receiptImageUrl) {
         const uploadedUrl = await ensureReceiptImageOnDrive(billObj);
         if (uploadedUrl) generatedAny = true;
+        else failedReceiptCount += 1;
       }
     }
     if (generatedAny) saveState(true);
@@ -3226,7 +3231,19 @@ async function handleClosePondSendClick() {
     renderHistory();
     renderClosePondSummary();
     if (typeof renderStockTable === 'function') renderStockTable();
-    setClosePondStatus(`ส่งเข้า Google Sheet เรียบร้อย (รวมสต๊อกประจำวัน) ยกยอดคงเหลือไปวันถัดไปแล้ว และลบบิล ${deletedCount} บิล`);
+    const warnParts = [];
+    if (failedReceiptCount > 0) warnParts.push(`อัปโหลดใบเสร็จไม่สำเร็จ ${failedReceiptCount} บิล`);
+    if (failedSlipCount > 0) warnParts.push(`อัปโหลดสลิปไม่สำเร็จ ${failedSlipCount} รูป`);
+    if (payload.summary.billCount > 0 && json.sheets && json.sheets.slipRowsWritten === 0 && !json.sheets.slips) {
+      warnParts.push('ชีทประวัติชำระและสลิปยังไม่ได้รับข้อมูล (กรุณาตรวจสอบการ Deploy Code.gs เวอร์ชันล่าสุด)');
+    }
+    const receiptInfo = (json.sheets && typeof json.sheets.receiptsLinked === 'number') ? ` • แนบรูปใบเสร็จ ${json.sheets.receiptsLinked}/${payload.summary.billCount} บิล` : '';
+    const slipInfo = (json.sheets && typeof json.sheets.slipRowsWritten === 'number') ? ` • บันทึกชำระ/สลิป ${json.sheets.slipRowsWritten} รายการ` : '';
+    if (warnParts.length > 0) {
+      setClosePondStatus(`ส่งเข้า Google Sheet แล้ว (${deletedCount} บิล${receiptInfo}${slipInfo}) ⚠️ ข้อควรตรวจ: ${warnParts.join(' | ')}`, true);
+    } else {
+      setClosePondStatus(`ส่งเข้า Google Sheet เรียบร้อย (รวมสต๊อกประจำวัน) ยกยอดคงเหลือไปวันถัดไปแล้ว และลบบิล ${deletedCount} บิล${receiptInfo}${slipInfo}`);
+    }
   } catch (e) {
     setClosePondStatus('ส่งไม่สำเร็จ: ' + e.message, true);
   } finally {
@@ -4264,6 +4281,8 @@ function doPost(e) {
       }
 
       let addedSlipRows = false;
+      let slipRowsWritten = 0;
+      let receiptsLinked = 0;
       details.forEach(function(b) {
         const bId = String(b.id || '').trim();
         const bDate = normalizeDateKey_(b.date || dateVal);
@@ -4277,12 +4296,16 @@ function doPost(e) {
           const receiptFormula = receiptLink ? ('=IMAGE(R' + nextBillRow + ')') : '';
           billsSheet.appendRow([safeCell_(bId), bDate, safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(b.spot), safeCell_(b.type), safeCell_(b.rodsText), safeCell_(b.ordersText), b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, safeCell_(b.paymentMethod), totalReceived, b.change || 0, receiptLink, receiptFormula]);
           billsSheet.getRange(nextBillRow, 2).setNumberFormat('@');
+          if (receiptLink) receiptsLinked += 1;
           existingBillRowMap[bId] = { rowNum: nextBillRow, receiptLink: receiptLink, paidCol: totalReceived };
         } else {
           const ex = existingBillRowMap[bId];
           if (!ex.receiptLink && receiptLink) {
             billsSheet.getRange(ex.rowNum, 18, 1, 2).setValues([[receiptLink, '=IMAGE(R' + ex.rowNum + ')']]);
             ex.receiptLink = receiptLink;
+            receiptsLinked += 1;
+          } else if (ex.receiptLink) {
+            receiptsLinked += 1;
           }
           if (ex.paidCol === 0 && totalReceived > 0) {
             billsSheet.getRange(ex.rowNum, 16).setValue(totalReceived);
@@ -4313,6 +4336,7 @@ function doPost(e) {
             slipSheet.getRange(nextSlipRow, 2).setNumberFormat('@');
             existingSlipKeys.add(cKey);
             addedSlipRows = true;
+            slipRowsWritten += 1;
           });
         } else if (allSlips.length > 0) {
           allSlips.forEach(function(su, si) {
@@ -4327,6 +4351,7 @@ function doPost(e) {
             slipSheet.getRange(nextSlipRow, 2).setNumberFormat('@');
             existingSlipKeys.add(cKey);
             addedSlipRows = true;
+            slipRowsWritten += 1;
           });
         } else {
           const amt = Number(b.grandTotal) || 0;
@@ -4338,6 +4363,7 @@ function doPost(e) {
             slipSheet.getRange(nextSlipRow, 2).setNumberFormat('@');
             existingSlipKeys.add(cKey);
             addedSlipRows = true;
+            slipRowsWritten += 1;
           }
         }
       });
@@ -4372,7 +4398,8 @@ function doPost(e) {
         }
       } catch (bkErr) {}
       SpreadsheetApp.flush();
-      return ContentService.createTextOutput(JSON.stringify({ ok: true, sheets: { summary: true, bills: true, stock: stockSaved, activity: activitySaved, backup: backupSaved } })).setMimeType(ContentService.MimeType.JSON);
+      const slipTotalRows = Math.max(0, slipSheet.getLastRow() - 1);
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, sheets: { summary: true, bills: true, slips: slipRowsWritten > 0 || slipTotalRows > 0, slipRowsWritten: slipRowsWritten, slipsTotal: slipTotalRows, receiptsLinked: receiptsLinked, stock: stockSaved, activity: activitySaved, backup: backupSaved } })).setMimeType(ContentService.MimeType.JSON);
     } finally {
       lock.releaseLock();
     }
