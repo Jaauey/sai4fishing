@@ -759,6 +759,7 @@ function renderBillDetail() {
                   <span class="font-bold tabular-nums">${formatCurrency((Number(o.price) || 0) * (Number(o.qty) || 0))}</span>
                   <button type="button" onclick="adjustBillOrderQty('${bill.id}', ${idx}, -1)" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-sm font-bold cursor-pointer" title="ลด 1">-</button>
                   <button type="button" onclick="adjustBillOrderQty('${bill.id}', ${idx}, 1)" class="w-8 h-8 rounded-lg bg-brand-100 hover:bg-brand-200 text-brand-800 text-sm font-bold cursor-pointer" title="เพิ่ม 1">+</button>
+                  <button type="button" onclick="removeBillOrder('${bill.id}', ${idx})" class="w-8 h-8 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 text-xs font-bold cursor-pointer" title="ลบรายการนี้">🗑️</button>
                 </div>
               </div>
             `).join('')}
@@ -899,6 +900,33 @@ function adjustBillOrderQty(billId, idx, delta) {
   saveState();
   renderHeaderAndKPIs();
   renderBillsList();
+}
+
+function removeBillOrder(billId, idx, fromCheckout = false) {
+  const bill = (appState.activeBills || []).find((b) => String(b.id) === String(billId));
+  if (!bill || !Array.isArray(bill.orders) || !bill.orders[idx]) return;
+  const o = bill.orders[idx];
+  const qty = Number(o.qty) || 0;
+  const lineTotal = round2((Number(o.price) || 0) * qty);
+  const isPaidItem = ((Number(o.paidQty) || 0) >= qty && qty > 0) || o.paid === true;
+  openConfirmDialog(
+    'ยืนยันลบรายการสินค้า',
+    `ต้องการลบ "${o.name} x${qty}" (${formatCurrency(lineTotal)}) ออกจากบิล #${bill.billNo}${isPaidItem ? ' (รายการนี้ขึ้นสถานะจ่ายแล้ว)' : ''} หรือไม่?`,
+    () => {
+      const targetBill = (appState.activeBills || []).find((b) => String(b.id) === String(billId));
+      if (!targetBill || !Array.isArray(targetBill.orders) || !targetBill.orders[idx]) return;
+      targetBill.orders.splice(idx, 1);
+      saveState();
+      renderHeaderAndKPIs();
+      renderBillsList();
+      if (fromCheckout || String(checkoutBillId) === String(billId)) {
+        updateCheckoutTotals();
+      }
+      showToast(`ลบ "${o.name}" ออกจากบิล #${targetBill.billNo} เรียบร้อย`);
+    },
+    'ยืนยันลบรายการ',
+    true
+  );
 }
 
 function deleteActiveBill(billId) {
@@ -1783,6 +1811,31 @@ function updateCheckoutTotals() {
   const t = getCheckoutPreviewTotals(bill);
   document.getElementById('co-fish-rate-info').textContent = `ฟรี ${formatKg(t.freeFishKg)} กก. • เกิน ${formatCurrency(t.fishPricePerKg)}/กก.`;
   document.getElementById('co-fish-calc-text').textContent = `คิดส่วนเกิน ${formatKg(t.chargedFishKg)} กก. = ${formatCurrency(t.fishTotal)}`;
+  const coOrdersEl = document.getElementById('co-orders-list');
+  const coOrdersCountEl = document.getElementById('co-orders-count');
+  const coOrders = Array.isArray(bill.orders) ? bill.orders : [];
+  if (coOrdersCountEl) coOrdersCountEl.textContent = `${coOrders.length} รายการ`;
+  if (coOrdersEl) {
+    coOrdersEl.innerHTML = coOrders.length === 0
+      ? '<p class="text-[11px] text-slate-400">ไม่มีรายการสินค้าเพิ่มเติมในบิลนี้</p>'
+      : coOrders.map((o, idx) => {
+          const qty = Number(o.qty) || 0;
+          const lineTotal = round2((Number(o.price) || 0) * qty);
+          const isPaidItem = ((Number(o.paidQty) || 0) >= qty && qty > 0) || o.paid === true;
+          return `
+            <div class="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
+              <div class="min-w-0">
+                <p class="font-semibold text-slate-800 truncate">${escapeHtml(o.name)} x${qty}</p>
+                <p class="text-[10px] ${isPaidItem ? 'text-emerald-700 font-bold' : 'text-amber-700 font-bold'}">${isPaidItem ? 'จ่ายแล้ว' : 'ยังไม่ชำระ'}</p>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <span class="font-bold text-slate-900 tabular-nums">${formatCurrency(lineTotal)}</span>
+                <button type="button" onclick="removeBillOrder('${bill.id}', ${idx}, true)" class="min-h-[32px] px-2 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 text-[11px] font-bold cursor-pointer" title="ลบรายการนี้">🗑️ ลบ</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+  }
   document.getElementById('co-rod-total').textContent = formatCurrency(t.rodTotal);
   document.getElementById('co-order-total').textContent = formatCurrency(t.orderTotal);
   document.getElementById('co-fish-total').textContent = formatCurrency(t.fishTotal);
@@ -4502,7 +4555,7 @@ function getWebhookUrlFromQuery() {
   }
 }
 
-const APP_VERSION = 'v2.7.5';
+const APP_VERSION = 'v2.7.6';
 const APP_UPDATED_AT = '22/12/2026';
 
 function openSettingsModal() {
@@ -4969,6 +5022,58 @@ function renderRestockProductOptions() {
   onRestockProductChange();
 }
 
+let restockModalMode = 'add';
+
+function setRestockMode(mode) {
+  restockModalMode = mode === 'edit' ? 'edit' : 'add';
+  const isEdit = restockModalMode === 'edit';
+  const addBtn = document.getElementById('rs-mode-add');
+  const editBtn = document.getElementById('rs-mode-edit');
+  if (addBtn) addBtn.className = isEdit
+    ? 'min-h-[40px] rounded-lg text-slate-600 text-xs sm:text-sm font-bold cursor-pointer transition'
+    : 'min-h-[40px] rounded-lg bg-white text-brand-700 shadow-sm text-xs sm:text-sm font-extrabold cursor-pointer transition';
+  if (editBtn) editBtn.className = isEdit
+    ? 'min-h-[40px] rounded-lg bg-white text-amber-700 shadow-sm text-xs sm:text-sm font-extrabold cursor-pointer transition'
+    : 'min-h-[40px] rounded-lg text-slate-600 text-xs sm:text-sm font-bold cursor-pointer transition';
+  document.getElementById('rs-add-section')?.classList.toggle('hidden', isEdit);
+  document.getElementById('rs-edit-section')?.classList.toggle('hidden', !isEdit);
+  const titleEl = document.getElementById('rs-modal-title');
+  const subEl = document.getElementById('rs-modal-subtitle');
+  const submitBtn = document.getElementById('rs-submit-btn');
+  if (titleEl) titleEl.textContent = isEdit ? '✏️ แก้ไขยอดสต๊อกสินค้า' : '+ เติมสต๊อกสินค้า';
+  if (subEl) subEl.textContent = isEdit ? 'แก้ไขยอดยกมา / สั่งซื้อ / ขาย / ราคาทุน พร้อมยืนยันก่อนบันทึก' : 'บวกจำนวนเข้า "ยอดสั่งซื้อ" และซิงก์เข้า Google Drive';
+  if (submitBtn) {
+    submitBtn.textContent = isEdit ? 'บันทึกการแก้ไขสต๊อก' : 'ยืนยันเติมสต๊อก';
+    submitBtn.className = isEdit
+      ? 'flex-1 min-h-[46px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold cursor-pointer'
+      : 'flex-1 min-h-[46px] px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold cursor-pointer';
+  }
+  onRestockProductChange();
+}
+
+function handleRestockModalSubmit() {
+  if (restockModalMode === 'edit') {
+    confirmEditStockItem();
+  } else {
+    confirmRestockItem();
+  }
+}
+
+function updateRestockEditPreview() {
+  const op = Math.max(0, Number(document.getElementById('rs-edit-opening')?.value) || 0);
+  const pu = Math.max(0, Number(document.getElementById('rs-edit-purchased')?.value) || 0);
+  const so = Math.max(0, Number(document.getElementById('rs-edit-sold')?.value) || 0);
+  const rem = Math.max(0, op + pu - so);
+  const valEl = document.getElementById('rs-edit-remain-val');
+  const boxEl = document.getElementById('rs-edit-remain-preview');
+  if (valEl) valEl.textContent = rem <= 0 ? 'สินค้าหมด (0)' : String(rem);
+  if (boxEl) {
+    boxEl.className = rem <= 0
+      ? 'text-xs font-extrabold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2 flex items-center justify-between'
+      : 'text-xs font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 flex items-center justify-between';
+  }
+}
+
 function openRestockModal() {
   const products = appState.products || [];
   if (!products.length) {
@@ -4983,6 +5088,7 @@ function openRestockModal() {
     catSel.value = 'all';
   }
   document.getElementById('rs-qty').value = '1';
+  setRestockMode('add');
   renderRestockProductOptions();
   openModal('modal-restock-item');
 }
@@ -4992,6 +5098,73 @@ function onRestockProductChange() {
   const p = (appState.products || []).find((x) => x.id === pid);
   const costEl = document.getElementById('rs-unit-cost');
   if (costEl) costEl.value = p && Number(p.cost) > 0 ? String(p.cost) : '';
+  const op = Number(p?.openingStock) || 0;
+  const pu = Number(p?.purchasedStock) || 0;
+  const so = Number(p?.soldQty) || 0;
+  const rem = Math.max(0, op + pu - so);
+  const infoEl = document.getElementById('rs-edit-current-info');
+  if (infoEl) {
+    infoEl.textContent = p
+      ? `ยอดปัจจุบัน: ยกมา ${op} • สั่งซื้อ ${pu} • ขาย ${so} • คงเหลือ ${rem <= 0 ? 'สินค้าหมด (0)' : rem}`
+      : 'ยังไม่ได้เลือกสินค้า';
+  }
+  const editOp = document.getElementById('rs-edit-opening');
+  const editPu = document.getElementById('rs-edit-purchased');
+  const editSo = document.getElementById('rs-edit-sold');
+  const editCo = document.getElementById('rs-edit-cost');
+  if (editOp) editOp.value = String(op);
+  if (editPu) editPu.value = String(pu);
+  if (editSo) editSo.value = String(so);
+  if (editCo) editCo.value = p && Number(p.cost) > 0 ? String(p.cost) : '0';
+  updateRestockEditPreview();
+}
+
+function confirmEditStockItem() {
+  const pid = document.getElementById('rs-product-select')?.value;
+  const p = (appState.products || []).find((x) => x.id === pid);
+  if (!p) {
+    showToast('กรุณาเลือกสินค้าที่ต้องการแก้ไข', 'error');
+    return;
+  }
+  const oldOp = Number(p.openingStock) || 0;
+  const oldPu = Number(p.purchasedStock) || 0;
+  const oldSo = Number(p.soldQty) || 0;
+  const oldCo = Number(p.cost) || 0;
+  const oldRem = Math.max(0, oldOp + oldPu - oldSo);
+
+  const newOp = Math.max(0, Number(document.getElementById('rs-edit-opening')?.value) || 0);
+  const newPu = Math.max(0, Number(document.getElementById('rs-edit-purchased')?.value) || 0);
+  const newSo = Math.max(0, Number(document.getElementById('rs-edit-sold')?.value) || 0);
+  const newCo = Math.max(0, round2(Number(document.getElementById('rs-edit-cost')?.value) || 0));
+  const newRem = Math.max(0, newOp + newPu - newSo);
+
+  const summary = [
+    `สินค้า: ${p.name}`,
+    `ยอดยกมา: ${oldOp} → ${newOp}`,
+    `ยอดสั่งซื้อ: ${oldPu} → ${newPu}`,
+    `ยอดขาย: ${oldSo} → ${newSo}`,
+    `คงเหลือ: ${oldRem} → ${newRem}`,
+    `ราคาทุน/หน่วย: ${formatCurrency(oldCo)} → ${formatCurrency(newCo)}`
+  ].join('\n');
+
+  openConfirmDialog(
+    'ยืนยันแก้ไขยอดสต๊อกสินค้า',
+    summary,
+    () => {
+      p.openingStock = newOp;
+      p.purchasedStock = newPu;
+      p.soldQty = newSo;
+      p.cost = newCo;
+      saveState();
+      closeModal('modal-restock-item');
+      renderHeaderAndKPIs();
+      renderStockTable();
+      if (typeof renderCatalog === 'function') renderCatalog();
+      showToast(`แก้ไขยอดสต๊อก ${p.name} เรียบร้อย (คงเหลือ ${newRem})`);
+    },
+    'ยืนยันการแก้ไข',
+    false
+  );
 }
 
 function confirmRestockItem() {
