@@ -374,7 +374,7 @@ function calcBillTotals(bill) {
   const fishTotal = round2(chargedFishKg * fishPricePerKg);
   const discount = Math.max(0, Number(bill.discount) || 0);
   const grandTotal = round2(Math.max(0, rodTotal + orderTotal + fishTotal - discount));
-  return { totalRods, rodTotal, orderTotal, fishWeightKg, freeFishKg, chargedFishKg, fishPricePerKg, fishTotal, discount, grandTotal };
+  return { totalRods, fishOnlyRodCount, rodTotal, orderTotal, fishWeightKg, freeFishKg, chargedFishKg, fishPricePerKg, fishTotal, discount, grandTotal };
 }
 
 function calcBillPaymentBreakdown(bill) {
@@ -500,6 +500,7 @@ function switchTab(tab) {
   if (tab === 'history') renderHistory();
   if (tab === 'expenses') renderExpenses();
   if (tab === 'catalog') renderCatalog();
+  if (tab === 'activities') renderActivities();
 }
 
 let sheetTodayKpi = null;
@@ -733,9 +734,10 @@ function renderBillDetail() {
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
         <div class="rounded-xl border border-slate-200 p-3.5 space-y-2">
           <h3 class="text-xs font-bold text-slate-800">คันเบ็ด (${t.totalRods} คัน)</h3>
-          ${(bill.rods || []).length === 0
+          ${(bill.rods || []).length === 0 && t.fishOnlyRodCount <= 0
             ? '<p class="text-xs text-slate-400">ไม่มีคันเบ็ดในบิลนี้</p>'
-            : (bill.rods || []).map((r, idx) => `
+            : [
+                ...(bill.rods || []).map((r, idx) => `
               <div class="flex items-center justify-between gap-2 text-xs">
                 <span class="truncate">${escapeHtml(r.name)} x${r.qty}</span>
                 <div class="flex items-center gap-1.5 shrink-0">
@@ -744,7 +746,14 @@ function renderBillDetail() {
                   <button type="button" onclick="adjustBillRodQty('${bill.id}', ${idx}, 1)" class="w-8 h-8 rounded-lg bg-brand-100 hover:bg-brand-200 text-brand-800 text-sm font-bold cursor-pointer" title="เพิ่ม 1">+</button>
                 </div>
               </div>
-            `).join('')}
+            `),
+                ...(t.fishOnlyRodCount > 0 ? [`
+              <div class="flex items-center justify-between gap-2 text-xs text-sky-800">
+                <span class="truncate">สิทธิ์ปลาฟรี (ไม่คิดค่าคันเบ็ด) x${t.fishOnlyRodCount}</span>
+                <span class="font-bold tabular-nums shrink-0">${formatCurrency(0)}</span>
+              </div>
+            `] : [])
+              ].join('')}
         </div>
         <div class="rounded-xl border border-slate-200 p-3.5 space-y-2">
           <div class="flex items-center justify-between">
@@ -2068,6 +2077,7 @@ function drawRoundRect_(ctx, x, y, w, h, r, fill, stroke) {
 
 async function generateReceiptImageDataUrl(bill) {
   const rods = Array.isArray(bill?.rods) ? bill.rods : [];
+  const fishOnlyRodCount = Math.max(0, Number(bill?.fishOnlyRodCount) || 0);
   const orders = Array.isArray(bill?.orders) ? bill.orders : [];
   const rodTotal = bill?.rodTotal != null ? Number(bill.rodTotal) : round2(rods.reduce((s, r) => s + (Number(r.price) || 0) * (Number(r.qty) || 0), 0));
   const orderTotal = bill?.orderTotal != null ? Number(bill.orderTotal) : round2(orders.reduce((s, o) => s + (Number(o.price) || 0) * (Number(o.qty) || 0), 0));
@@ -2089,7 +2099,8 @@ async function generateReceiptImageDataUrl(bill) {
   // คำนวณความสูงรวมตามแต่ละการ์ดให้ตรงกับหน้าใบเสร็จตอนปิดบิล
   const headerH = 148;
   const metaH = 82 + (bill?.openedAt ? 22 : 0);
-  const rodsCardH = 38 + Math.max(1, rods.length) * 24 + 12;
+  const rodsDisplayCount = rods.length + (fishOnlyRodCount > 0 ? 1 : 0);
+  const rodsCardH = 38 + Math.max(1, rodsDisplayCount) * 24 + 12;
   const ordersCardH = 38 + Math.max(1, orders.length) * 24 + 12;
   const hasFish = fishKg > 0 || fishTotal > 0;
   const fishCardH = hasFish ? 64 : 0;
@@ -2221,7 +2232,7 @@ async function generateReceiptImageDataUrl(bill) {
   ctx.font = `bold 14px ${fontSans}`;
   ctx.fillText('รายการคันเบ็ด', pad + cardPad, ry);
   ry += 22;
-  if (rods.length === 0) {
+  if (rods.length === 0 && fishOnlyRodCount <= 0) {
     ctx.fillStyle = '#94a3b8';
     ctx.font = `13px ${fontSans}`;
     ctx.fillText('ไม่มีคันเบ็ดในบิลนี้', pad + cardPad, ry);
@@ -2237,6 +2248,17 @@ async function generateReceiptImageDataUrl(bill) {
       ctx.fillText(formatCurrency((Number(r.price) || 0) * (Number(r.qty) || 0)), W - pad - cardPad, ry);
       ry += 24;
     });
+    if (fishOnlyRodCount > 0) {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#0369a1';
+      ctx.font = `13px ${fontSans}`;
+      ctx.fillText(`สิทธิ์ปลาฟรี (ไม่คิดค่าคันเบ็ด) x${fishOnlyRodCount}`.slice(0, 38), pad + cardPad, ry);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#0369a1';
+      ctx.font = `bold 13px ${fontSans}`;
+      ctx.fillText(formatCurrency(0), W - pad - cardPad, ry);
+      ry += 24;
+    }
   }
   y += rodsCardH + gap;
 
@@ -2617,6 +2639,7 @@ function openPaidBillDetailModal(billId) {
   const b = (appState.paidBills || []).find((x) => String(x.id) === String(billId)) || (sheetHistoryBills || []).find((x) => String(x.id) === String(billId));
   if (!b) return;
   const rods = Array.isArray(b.rods) ? b.rods : [];
+  const fishOnlyRodCount = Math.max(0, Number(b.fishOnlyRodCount) || 0);
   const orders = Array.isArray(b.orders) ? b.orders : [];
   const rodTotal = b.rodTotal != null ? Number(b.rodTotal) : round2(rods.reduce((s, r) => s + (Number(r.price) || 0) * (Number(r.qty) || 0), 0));
   const orderTotal = b.orderTotal != null ? Number(b.orderTotal) : round2(orders.reduce((s, o) => s + (Number(o.price) || 0) * (Number(o.qty) || 0), 0));
@@ -2650,9 +2673,12 @@ function openPaidBillDetailModal(billId) {
     durEl.classList.add('hidden');
   }
 
-  document.getElementById('pbd-rods-list').innerHTML = rods.length === 0
+  document.getElementById('pbd-rods-list').innerHTML = (rods.length === 0 && fishOnlyRodCount <= 0)
     ? (b.fromSheet && b.rodsText ? `<p class="text-slate-700 font-medium">${escapeHtml(b.rodsText)}</p>` : '<p class="text-slate-400">ไม่มีคันเบ็ดในบิลนี้</p>')
-    : rods.map((r) => `<div class="flex justify-between"><span>${escapeHtml(r.name)} x${r.qty}</span><span class="font-bold tabular-nums">${formatCurrency((Number(r.price) || 0) * (Number(r.qty) || 0))}</span></div>`).join('');
+    : [
+        ...rods.map((r) => `<div class="flex justify-between"><span>${escapeHtml(r.name)} x${r.qty}</span><span class="font-bold tabular-nums">${formatCurrency((Number(r.price) || 0) * (Number(r.qty) || 0))}</span></div>`),
+        ...(fishOnlyRodCount > 0 ? [`<div class="flex justify-between text-sky-700"><span>สิทธิ์ปลาฟรี (ไม่คิดค่าคันเบ็ด) x${fishOnlyRodCount}</span><span class="font-bold tabular-nums">${formatCurrency(0)}</span></div>`] : [])
+      ].join('');
 
   document.getElementById('pbd-orders-list').innerHTML = orders.length === 0
     ? (b.fromSheet && b.ordersText ? `<p class="text-slate-700 font-medium">${escapeHtml(b.ordersText)}</p>` : '<p class="text-slate-400">ไม่มีสินค้าเพิ่มเติม</p>')
@@ -2816,7 +2842,10 @@ function getClosePondPayload(dateStr) {
       customerName: b.customerName,
       spot: b.spot || '',
       type: b.isWalkin ? 'ขายหน้าร้าน' : 'บิลปกติ',
-      rodsText: (b.rods || []).map((r) => `${r.name} x${r.qty}`).join(', '),
+      rodsText: [
+        ...(b.rods || []).map((r) => `${r.name} x${r.qty}`),
+        ...(Number(b.fishOnlyRodCount) > 0 ? [`สิทธิ์ปลาฟรี (ไม่คิดค่าคันเบ็ด) x${Number(b.fishOnlyRodCount)}`] : [])
+      ].join(', '),
       ordersText: (b.orders || []).map((o) => `${o.name} x${o.qty}`).join(', '),
       fishWeightKg: Number(b.fishWeightKg) || 0,
       fishTotal: Number(b.fishTotal) || 0,
@@ -3004,6 +3033,7 @@ async function handleClosePondSendClick() {
         p.openingStock = remain;
         p.purchasedStock = 0;
         p.soldQty = 0;
+        p.giftQty = 0;
       });
       appState.stockRolloverDate = getTodayDateStr();
     }
@@ -3127,7 +3157,7 @@ function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
   const stockSheet = ss.getSheetByName('สต๊อกสินค้า') || ss.insertSheet('สต๊อกสินค้า');
   const headers = [
     'วันที่', 'หมวดหมู่', 'รายการสินค้า', 'หน่วย',
-    'ยอดยกมา', 'ยอดสั่งซื้อ', 'ยอดขาย', 'ยอดคงเหลือ', 'สถานะสต๊อก',
+    'ยอดยกมา', 'ยอดสั่งซื้อ', 'ยอดขาย', 'แจกรางวัล', 'ยอดคงเหลือ', 'สถานะสต๊อก',
     'ราคาทุน/หน่วย', 'ราคาขาย/หน่วย', 'กำไร/หน่วย',
     'มูลค่ายอดขาย', 'มูลค่าต้นทุน', 'มูลค่ากำไร'
   ];
@@ -3138,7 +3168,7 @@ function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
       .setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
     stockSheet.setRowHeight(1, 38);
     stockSheet.setFrozenRows(1);
-    const widths = [100, 115, 190, 80, 75, 78, 72, 85, 95, 98, 98, 92, 105, 105, 105];
+    const widths = [100, 115, 190, 80, 75, 78, 72, 78, 85, 95, 98, 98, 92, 105, 105, 105];
     widths.forEach(function(w, i) { stockSheet.setColumnWidth(i + 1, w); });
   }
 
@@ -3158,6 +3188,7 @@ function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
     const opening = Math.max(0, Number(it.openingStock) || 0);
     const purchased = Math.max(0, Number(it.purchasedStock) || 0);
     const sold = Math.max(0, Number(it.soldQty) || 0);
+    const gift = Math.max(0, Number(it.giftQty) || 0);
     const cost = Math.max(0, Number(it.cost) || 0);
     const price = Math.max(0, Number(it.price) || 0);
     return [
@@ -3168,27 +3199,27 @@ function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
       opening,
       purchased,
       sold,
-      '=MAX(0,N(E' + r + ')+N(F' + r + ')-N(G' + r + '))',
-      '=IF(H' + r + '<=0,"สินค้าหมด",IF(H' + r + '<=5,"ใกล้หมด","พร้อมขาย"))',
+      gift,
+      '=MAX(0,N(E' + r + ')+N(F' + r + ')-N(G' + r + ')-N(H' + r + '))',
+      '=IF(I' + r + '<=0,"สินค้าหมด",IF(I' + r + '<=5,"ใกล้หมด","พร้อมขาย"))',
       cost > 0 ? cost : '',
       price > 0 ? price : '',
-      '=IF(N(J' + r + ')>0,N(K' + r + ')-N(J' + r + '),"")',
-      '=IF(N(G' + r + ')>0,N(G' + r + ')*N(K' + r + '),0)',
-      '=IF(AND(N(G' + r + ')>0,N(J' + r + ')>0),N(G' + r + ')*N(J' + r + '),0)',
-      '=N(M' + r + ')-N(N' + r + ')'
+      '=IF(N(K' + r + ')>0,N(L' + r + ')-N(K' + r + '),"")',
+      '=IF(N(G' + r + ')>0,N(G' + r + ')*N(L' + r + '),0)',
+      '=IF(AND(N(G' + r + ')>0,N(K' + r + ')>0),N(G' + r + ')*N(K' + r + '),0)',
+      '=N(N' + r + ')-N(O' + r + ')'
     ];
   });
 
   stockSheet.getRange(startRow, 1, rows.length, 1).setNumberFormat('@');
   stockSheet.getRange(startRow, 1, rows.length, colCount).setValues(rows);
 
-  // Subtle styling & alignment (flat table — no merged summary row inside data, so Filter/Sort/Pivot work cleanly)
   stockSheet.getRange(startRow, 1, rows.length, 2).setHorizontalAlignment('center');
   stockSheet.getRange(startRow, 3, rows.length, 1).setHorizontalAlignment('left');
   stockSheet.getRange(startRow, 4, rows.length, 1).setHorizontalAlignment('center');
-  stockSheet.getRange(startRow, 5, rows.length, 4).setHorizontalAlignment('center').setNumberFormat('#,##0.##');
-  stockSheet.getRange(startRow, 9, rows.length, 1).setHorizontalAlignment('center').setFontWeight('bold');
-  stockSheet.getRange(startRow, 10, rows.length, 6).setHorizontalAlignment('right').setNumberFormat('฿#,##0.00');
+  stockSheet.getRange(startRow, 5, rows.length, 5).setHorizontalAlignment('center').setNumberFormat('#,##0.##');
+  stockSheet.getRange(startRow, 10, rows.length, 1).setHorizontalAlignment('center').setFontWeight('bold');
+  stockSheet.getRange(startRow, 11, rows.length, 6).setHorizontalAlignment('right').setNumberFormat('฿#,##0.00');
   stockSheet.getRange(startRow, 1, rows.length, colCount).setVerticalAlignment('middle')
     .setBorder(true, true, true, true, true, true, '#cbd5e1', SpreadsheetApp.BorderStyle.SOLID);
 
@@ -3198,8 +3229,8 @@ function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
     stockSheet.getRange(r, 1, 1, colCount).setBackground(i % 2 === 1 ? '#f8fafc' : '#ffffff');
   }
 
-  // Conditional formatting for สถานะสต๊อก (Col I)
-  const statusRange = stockSheet.getRange(2, 9, Math.max(1, stockSheet.getLastRow() - 1), 1);
+  // Conditional formatting for สถานะสต๊อก (Col J)
+  const statusRange = stockSheet.getRange(2, 10, Math.max(1, stockSheet.getLastRow() - 1), 1);
   const rules = [
     SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('สินค้าหมด').setBackground('#fee2e2').setFontColor('#b91c1c').setBold(true).setRanges([statusRange]).build(),
     SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('ใกล้หมด').setBackground('#fef3c7').setFontColor('#b45309').setBold(true).setRanges([statusRange]).build(),
@@ -3207,7 +3238,6 @@ function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
   ];
   stockSheet.setConditionalFormatRules(rules);
 
-  // Enable AutoFilter across entire table for 1-click filtering/sorting
   const fullRange = stockSheet.getRange(1, 1, stockSheet.getLastRow(), colCount);
   const existingFilter = stockSheet.getFilter();
   if (existingFilter) existingFilter.remove();
@@ -3676,6 +3706,7 @@ function doPost(e) {
         const cOpen = idxOf(['ยอดยกมา']);
         const cPur = idxOf(['ยอดสั่งซื้อ']);
         const cSold = idxOf(['ยอดขาย']);
+        const cGift = idxOf(['แจกรางวัล', 'แจกฟรี/รางวัล']);
         const cRem = idxOf(['ยอดคงเหลือ']);
         const cStatus = idxOf(['สถานะสต๊อก']);
         const cCost = idxOf(['ราคาทุน/หน่วย', 'ราคาทุนต่อหน่วย']);
@@ -3684,7 +3715,7 @@ function doPost(e) {
         const cSalesVal = idxOf(['มูลค่ายอดขาย']);
         const cCostVal = idxOf(['มูลค่าต้นทุน']);
         const cProfitVal = idxOf(['มูลค่ากำไร']);
-        const formatName = cCat !== -1 ? 'flat15' : 'flat13';
+        const formatName = cGift !== -1 ? 'flat16' : (cCat !== -1 ? 'flat15' : 'flat13');
 
         const lastRow = stockSheet.getLastRow();
         const vals = stockSheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
@@ -3699,11 +3730,13 @@ function doPost(e) {
           const openRaw = cOpen !== -1 ? parseNum_(r[cOpen]) : '';
           const purRaw = cPur !== -1 ? parseNum_(r[cPur]) : '';
           const soldRaw = cSold !== -1 ? parseNum_(r[cSold]) : '';
+          const giftRaw = cGift !== -1 ? parseNum_(r[cGift]) : '';
           const opening = openRaw === '' ? 0 : openRaw;
           const purchased = purRaw === '' ? 0 : purRaw;
           const sold = soldRaw === '' ? 0 : soldRaw;
+          const gift = giftRaw === '' ? 0 : giftRaw;
           const remRaw = cRem !== -1 ? parseNum_(r[cRem]) : '';
-          const remain = Math.max(0, remRaw === '' ? (opening + purchased - sold) : remRaw);
+          const remain = Math.max(0, remRaw === '' ? (opening + purchased - sold - gift) : remRaw);
           const costRaw = cCost !== -1 ? parseNum_(r[cCost]) : '';
           const priceRaw = cPrice !== -1 ? parseNum_(r[cPrice]) : '';
           const cost = costRaw === '' ? 0 : costRaw;
@@ -3720,6 +3753,7 @@ function doPost(e) {
             openingStock: opening,
             purchasedStock: purchased,
             soldQty: sold,
+            giftQty: gift,
             remainingStock: remain,
             status: (cStatus !== -1 ? String(r[cStatus] || '').trim() : '') || (remain <= 0 ? 'สินค้าหมด' : (remain <= 5 ? 'ใกล้หมด' : 'พร้อมขาย')),
             cost: cost,
@@ -3762,6 +3796,7 @@ function doPost(e) {
           openingStock: opening,
           purchasedStock: purchased,
           soldQty: sold,
+          giftQty: 0,
           remainingStock: remain,
           status: remain <= 0 ? 'สินค้าหมด' : (remain <= 5 ? 'ใกล้หมด' : 'พร้อมขาย'),
           cost: cost,
@@ -4729,7 +4764,7 @@ function getWebhookUrlFromQuery() {
   }
 }
 
-const APP_VERSION = 'v2.7.9';
+const APP_VERSION = 'v2.8.0';
 const APP_UPDATED_AT = '22/12/2026';
 
 function openSettingsModal() {
@@ -4967,6 +5002,7 @@ function ensureStockDailyRollover() {
     p.openingStock = remain;
     p.purchasedStock = 0;
     p.soldQty = 0;
+    p.giftQty = 0;
   });
   appState.stockRolloverDate = today;
   saveState();
@@ -5055,7 +5091,7 @@ function renderStockTable() {
   const activeCat = catSel ? catSel.value : 'all';
   const searchQ = (document.getElementById('stock-search-input')?.value || '').trim().toLowerCase();
 
-  let sumOpening = 0, sumPurchased = 0, sumSold = 0, sumRemain = 0;
+  let sumOpening = 0, sumPurchased = 0, sumSold = 0, sumGift = 0, sumRemain = 0;
   let sumSalesVal = 0, sumCostVal = 0, sumProfitVal = 0;
 
   if (stockSheetHistoryActive) {
@@ -5066,11 +5102,12 @@ function renderStockTable() {
       return true;
     });
     tbody.innerHTML = rows.length === 0
-      ? `<tr><td colspan="12" class="px-4 py-8 text-center text-xs text-slate-400">ไม่พบข้อมูลสต๊อกใน Google Sheet ตามเงื่อนไขที่เลือก</td></tr>`
+      ? `<tr><td colspan="13" class="px-4 py-8 text-center text-xs text-slate-400">ไม่พบข้อมูลสต๊อกใน Google Sheet ตามเงื่อนไขที่เลือก</td></tr>`
       : rows.map((it, idx) => {
         const opening = Number(it.openingStock) || 0;
         const purchased = Number(it.purchasedStock) || 0;
         const sold = Number(it.soldQty) || 0;
+        const gift = Number(it.giftQty) || 0;
         const remain = Math.max(0, Number(it.remainingStock) || 0);
         const cost = Number(it.cost) || 0;
         const price = Number(it.price) || 0;
@@ -5082,6 +5119,7 @@ function renderStockTable() {
         sumOpening += opening;
         sumPurchased += purchased;
         sumSold += sold;
+        sumGift += gift;
         sumRemain += remain;
         sumSalesVal += salesVal;
         sumCostVal += costVal;
@@ -5094,6 +5132,7 @@ function renderStockTable() {
             <td class="px-2 py-1.5 border-r border-slate-200 text-center font-bold text-slate-700 bg-slate-50/80 tabular-nums">${opening}</td>
             <td class="px-2 py-1.5 border-r border-slate-200 text-center tabular-nums">${purchased || ''}</td>
             <td class="px-2 py-1.5 border-r border-slate-200 text-center font-bold text-sky-700 tabular-nums">${sold || ''}</td>
+            <td class="px-2 py-1.5 border-r border-slate-200 text-center font-bold text-fuchsia-700 bg-fuchsia-50/40 tabular-nums">${gift || ''}</td>
             <td class="px-2 py-1.5 border-r border-slate-200 text-center font-extrabold ${remain <= 0 ? 'text-rose-600' : 'text-slate-900'} tabular-nums whitespace-nowrap">${remain <= 0 ? 'สินค้าหมด' : remain}</td>
             <td class="px-2 py-1.5 border-r border-slate-200 text-right tabular-nums">${cost > 0 ? formatCurrency(cost) : ''}</td>
             <td class="px-2 py-1.5 border-r border-slate-200 text-right tabular-nums">${price > 0 ? formatCurrency(price) : ''}</td>
@@ -5114,6 +5153,7 @@ function renderStockTable() {
       const opening = Number(p.openingStock) || 0;
       const purchased = Number(p.purchasedStock) || 0;
       const sold = Number(p.soldQty) || 0;
+      const gift = Number(p.giftQty) || 0;
       const remain = getProductRemainingStock(p);
       const cost = Number(p.cost) || 0;
       const price = Number(p.price) || 0;
@@ -5125,6 +5165,7 @@ function renderStockTable() {
       sumOpening += opening;
       sumPurchased += purchased;
       sumSold += sold;
+      sumGift += gift;
       sumRemain += remain;
       sumSalesVal += salesVal;
       sumCostVal += costVal;
@@ -5139,6 +5180,9 @@ function renderStockTable() {
             <input type="number" step="1" value="${purchased || ''}" onchange="updateStockField('${p.id}', 'purchasedStock', this.value)" class="w-14 px-1.5 py-1 rounded border border-slate-200 text-center text-xs tabular-nums" placeholder="0" />
           </td>
           <td class="px-2 py-1.5 border-r border-slate-200 text-center font-bold text-sky-700 tabular-nums">${sold || ''}</td>
+          <td class="px-1.5 py-1 border-r border-slate-200 text-center bg-fuchsia-50/40">
+            <input type="number" step="1" min="0" value="${gift || ''}" onchange="updateStockField('${p.id}', 'giftQty', this.value)" class="w-14 px-1.5 py-1 rounded border border-fuchsia-200 text-center text-xs font-bold text-fuchsia-700 tabular-nums" placeholder="0" />
+          </td>
           <td class="px-2 py-1.5 border-r border-slate-200 text-center font-extrabold ${remain <= 0 ? 'text-rose-600' : 'text-slate-900'} tabular-nums whitespace-nowrap">${remain <= 0 ? 'สินค้าหมด' : remain}</td>
           <td class="px-1.5 py-1 border-r border-slate-200 text-right">
             <input type="number" step="0.01" min="0" value="${cost > 0 ? cost : ''}" onchange="updateStockField('${p.id}', 'cost', this.value)" class="w-20 px-1.5 py-1 rounded border border-slate-200 text-right text-xs tabular-nums" placeholder="0.00" />
@@ -5162,6 +5206,7 @@ function renderStockTable() {
       <td class="px-2 py-2 border-r border-slate-200 text-center tabular-nums">${sumOpening}</td>
       <td class="px-2 py-2 border-r border-slate-200 text-center tabular-nums">${sumPurchased}</td>
       <td class="px-2 py-2 border-r border-slate-200 text-center tabular-nums">${sumSold}</td>
+      <td class="px-2 py-2 border-r border-slate-200 text-center tabular-nums text-fuchsia-700">${sumGift}</td>
       <td class="px-2 py-2 border-r border-slate-200 text-center tabular-nums">${sumRemain}</td>
       <td colspan="3" class="px-2 py-2 border-r border-slate-200"></td>
       <td class="px-2 py-2 border-r border-slate-200 text-right tabular-nums">${formatCurrency(round2(sumSalesVal))}</td>
@@ -5237,7 +5282,8 @@ function updateRestockEditPreview() {
   const op = Math.max(0, Number(document.getElementById('rs-edit-opening')?.value) || 0);
   const pu = Math.max(0, Number(document.getElementById('rs-edit-purchased')?.value) || 0);
   const so = Math.max(0, Number(document.getElementById('rs-edit-sold')?.value) || 0);
-  const rem = Math.max(0, op + pu - so);
+  const gi = Math.max(0, Number(document.getElementById('rs-edit-gift')?.value) || 0);
+  const rem = Math.max(0, op + pu - so - gi);
   const valEl = document.getElementById('rs-edit-remain-val');
   const boxEl = document.getElementById('rs-edit-remain-preview');
   if (valEl) valEl.textContent = rem <= 0 ? 'สินค้าหมด (0)' : String(rem);
@@ -5275,20 +5321,23 @@ function onRestockProductChange() {
   const op = Number(p?.openingStock) || 0;
   const pu = Number(p?.purchasedStock) || 0;
   const so = Number(p?.soldQty) || 0;
-  const rem = Math.max(0, op + pu - so);
+  const gi = Number(p?.giftQty) || 0;
+  const rem = Math.max(0, op + pu - so - gi);
   const infoEl = document.getElementById('rs-edit-current-info');
   if (infoEl) {
     infoEl.textContent = p
-      ? `ยอดปัจจุบัน: ยกมา ${op} • สั่งซื้อ ${pu} • ขาย ${so} • คงเหลือ ${rem <= 0 ? 'สินค้าหมด (0)' : rem}`
+      ? `ยอดปัจจุบัน: ยกมา ${op} • สั่งซื้อ ${pu} • ขาย ${so} • แจก ${gi} • คงเหลือ ${rem <= 0 ? 'สินค้าหมด (0)' : rem}`
       : 'ยังไม่ได้เลือกสินค้า';
   }
   const editOp = document.getElementById('rs-edit-opening');
   const editPu = document.getElementById('rs-edit-purchased');
   const editSo = document.getElementById('rs-edit-sold');
+  const editGi = document.getElementById('rs-edit-gift');
   const editCo = document.getElementById('rs-edit-cost');
   if (editOp) editOp.value = String(op);
   if (editPu) editPu.value = String(pu);
   if (editSo) editSo.value = String(so);
+  if (editGi) editGi.value = String(gi);
   if (editCo) editCo.value = p && Number(p.cost) > 0 ? String(p.cost) : '0';
   updateRestockEditPreview();
 }
@@ -5303,20 +5352,23 @@ function confirmEditStockItem() {
   const oldOp = Number(p.openingStock) || 0;
   const oldPu = Number(p.purchasedStock) || 0;
   const oldSo = Number(p.soldQty) || 0;
+  const oldGi = Number(p.giftQty) || 0;
   const oldCo = Number(p.cost) || 0;
-  const oldRem = Math.max(0, oldOp + oldPu - oldSo);
+  const oldRem = Math.max(0, oldOp + oldPu - oldSo - oldGi);
 
   const newOp = Math.max(0, Number(document.getElementById('rs-edit-opening')?.value) || 0);
   const newPu = Math.max(0, Number(document.getElementById('rs-edit-purchased')?.value) || 0);
   const newSo = Math.max(0, Number(document.getElementById('rs-edit-sold')?.value) || 0);
+  const newGi = Math.max(0, Number(document.getElementById('rs-edit-gift')?.value) || 0);
   const newCo = Math.max(0, round2(Number(document.getElementById('rs-edit-cost')?.value) || 0));
-  const newRem = Math.max(0, newOp + newPu - newSo);
+  const newRem = Math.max(0, newOp + newPu - newSo - newGi);
 
   const summary = [
     `สินค้า: ${p.name}`,
     `ยอดยกมา: ${oldOp} → ${newOp}`,
     `ยอดสั่งซื้อ: ${oldPu} → ${newPu}`,
     `ยอดขาย: ${oldSo} → ${newSo}`,
+    `แจกรางวัล: ${oldGi} → ${newGi}`,
     `คงเหลือ: ${oldRem} → ${newRem}`,
     `ราคาทุน/หน่วย: ${formatCurrency(oldCo)} → ${formatCurrency(newCo)}`
   ].join('\n');
@@ -5328,6 +5380,7 @@ function confirmEditStockItem() {
       p.openingStock = newOp;
       p.purchasedStock = newPu;
       p.soldQty = newSo;
+      p.giftQty = newGi;
       p.cost = newCo;
       saveState();
       closeModal('modal-restock-item');
@@ -5553,3 +5606,363 @@ function initApp() {
 }
 
 window.addEventListener('DOMContentLoaded', initApp);
+
+
+// ==================== เมนูกิจกรรม & แจกรางวัล (v2.8.0) ====================
+let editingCashPrizeId = null;
+let giveAwardContext = { type: 'product', productId: null, prizeId: null };
+
+function ensureActivityState() {
+  if (!Array.isArray(appState.cashPrizes)) appState.cashPrizes = [];
+  if (!Array.isArray(appState.activityLogs)) appState.activityLogs = [];
+}
+
+function renderActivities() {
+  ensureActivityState();
+  const today = getTodayDateStr();
+  const todayLogs = (appState.activityLogs || []).filter((l) => l.date === today);
+  const prodQty = todayLogs.filter((l) => l.type === 'product').reduce((s, l) => s + (Number(l.qty) || 0), 0);
+  const prodCost = round2(todayLogs.filter((l) => l.type === 'product').reduce((s, l) => s + (Number(l.totalCost) || 0), 0));
+  const cashSum = round2(todayLogs.filter((l) => l.type === 'cash').reduce((s, l) => s + (Number(l.cashAmount) || 0), 0));
+
+  const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+  setTxt('act-kpi-count', String(todayLogs.length));
+  setTxt('act-kpi-product-qty', `${prodQty} ชิ้น`);
+  setTxt('act-kpi-product-cost', formatCurrency(prodCost));
+  setTxt('act-kpi-cash-total', formatCurrency(cashSum));
+
+  renderActivityCatalog();
+  renderActivityCashPrizes();
+  renderActivityHistory();
+}
+
+function renderActivityCatalog() {
+  const grid = document.getElementById('act-products-grid');
+  if (!grid) return;
+  const catSel = document.getElementById('act-prod-category');
+  if (catSel) {
+    const prev = catSel.value || 'all';
+    const cats = appState.categories || [];
+    catSel.innerHTML = ['<option value="all">ทุกหมวดหมู่</option>']
+      .concat(cats.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)).join('');
+    catSel.value = (prev === 'all' || cats.includes(prev)) ? prev : 'all';
+  }
+  const activeCat = catSel ? catSel.value : 'all';
+  const q = (document.getElementById('act-prod-search')?.value || '').trim().toLowerCase();
+  const list = (appState.products || [])
+    .filter((p) => (activeCat === 'all' || p.category === activeCat) && (!q || String(p.name || '').toLowerCase().includes(q)))
+    .sort((a, b) => (getProductRemainingStock(b) > 0 ? 1 : 0) - (getProductRemainingStock(a) > 0 ? 1 : 0));
+
+  grid.innerHTML = list.length === 0
+    ? '<p class="col-span-full text-center text-xs text-slate-400 py-6">ไม่พบสินค้าที่ตรงเงื่อนไข</p>'
+    : list.map((p) => {
+        const remain = getProductRemainingStock(p);
+        const out = remain <= 0;
+        return `
+          <button type="button" ${out ? 'disabled' : `onclick="openGiveProductAwardModal('${p.id}')"`} class="text-left rounded-xl border p-3 transition ${out ? 'bg-slate-50 border-slate-200 opacity-60 cursor-not-allowed' : 'bg-white border-slate-200 hover:border-fuchsia-400 hover:bg-fuchsia-50/40 cursor-pointer'}">
+            <p class="text-xs font-extrabold text-slate-900 truncate">${escapeHtml(p.name)}</p>
+            <p class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(p.category || 'อื่นๆ')}</p>
+            <p class="text-[11px] font-bold mt-1.5 ${out ? 'text-rose-600' : 'text-fuchsia-700'}">${out ? 'สินค้าหมด' : `คงเหลือ ${remain} ${escapeHtml(p.unit || '')}`}</p>
+          </button>
+        `;
+      }).join('');
+}
+
+function renderActivityCashPrizes() {
+  ensureActivityState();
+  const wrap = document.getElementById('act-cash-prizes-list');
+  if (!wrap) return;
+  const list = appState.cashPrizes || [];
+  wrap.innerHTML = list.length === 0
+    ? '<div class="rounded-xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-400">ยังไม่มีรายการเงินรางวัล<br/>กดปุ่ม "+ เพิ่มเงินรางวัล" ด้านบนเพื่อสร้างไว้กดเลือกแจกได้เร็ว</div>'
+    : list.map((cz) => `
+        <div class="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50/40 p-2.5">
+          <button type="button" onclick="openGiveCashAwardModal('${cz.id}')" class="flex-1 min-w-0 text-left cursor-pointer">
+            <p class="text-xs font-extrabold text-slate-900 truncate">💵 ${escapeHtml(cz.name)}</p>
+            <p class="text-sm font-extrabold text-rose-700 tabular-nums mt-0.5">${formatCurrency(cz.amount)}</p>
+            ${cz.note ? `<p class="text-[10px] text-slate-500 truncate">${escapeHtml(cz.note)}</p>` : ''}
+          </button>
+          <div class="flex items-center gap-1 shrink-0">
+            <button type="button" onclick="openCashPrizeModal('${cz.id}')" class="min-w-[34px] min-h-[34px] rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-xs font-bold cursor-pointer" title="แก้ไข">✏️</button>
+            <button type="button" onclick="deleteCashPrizePreset('${cz.id}')" class="min-w-[34px] min-h-[34px] rounded-lg bg-white border border-rose-200 hover:bg-rose-100 text-rose-600 text-xs font-bold cursor-pointer" title="ลบ">🗑️</button>
+          </div>
+        </div>
+      `).join('');
+}
+
+function clearActivityFilters() {
+  const d = document.getElementById('act-date-filter');
+  const t = document.getElementById('act-type-filter');
+  const s = document.getElementById('act-search-input');
+  if (d) d.value = '';
+  if (t) t.value = 'all';
+  if (s) s.value = '';
+  renderActivityHistory();
+}
+
+function renderActivityHistory() {
+  ensureActivityState();
+  const wrap = document.getElementById('act-history-list');
+  if (!wrap) return;
+  const dateQ = document.getElementById('act-date-filter')?.value || '';
+  const typeQ = document.getElementById('act-type-filter')?.value || 'all';
+  const q = (document.getElementById('act-search-input')?.value || '').trim().toLowerCase();
+
+  const list = (appState.activityLogs || []).filter((l) => {
+    if (dateQ && l.date !== dateQ) return false;
+    if (typeQ !== 'all' && l.type !== typeQ) return false;
+    if (q && !`${l.itemName || ''} ${l.recipient || ''} ${l.note || ''}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  wrap.innerHTML = list.length === 0
+    ? '<div class="rounded-2xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-400">ยังไม่มีประวัติการแจกรางวัลตามตัวกรองนี้</div>'
+    : list.map((l) => {
+        const isCash = l.type === 'cash';
+        return `
+          <div class="rounded-2xl border border-slate-200 bg-white p-3.5 flex flex-wrap items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold ${isCash ? 'bg-rose-100 text-rose-700' : 'bg-fuchsia-100 text-fuchsia-700'}">${isCash ? '💵 เงินรางวัล' : '🎁 สินค้าแจก'}</span>
+                <span class="text-[11px] text-slate-400">${escapeHtml(l.date || '')}${l.createdAt ? ` • ${formatTimeTH(l.createdAt)} น.` : ''}${isCash ? ` • ${paymentMethodLabel(l.paymentMethod)}` : ''}</span>
+              </div>
+              <p class="text-sm font-bold text-slate-900 mt-1">${escapeHtml(l.itemName)}${!isCash ? ` x${l.qty}${l.unit ? ' ' + escapeHtml(l.unit) : ''}` : ''}</p>
+              <p class="text-[11px] text-slate-500 mt-0.5">${l.recipient ? `ผู้รับ: ${escapeHtml(l.recipient)}` : ''}${l.recipient && l.note ? ' • ' : ''}${l.note ? escapeHtml(l.note) : ''}</p>
+            </div>
+            <div class="flex items-center gap-2.5 shrink-0">
+              <div class="text-right">
+                <p class="text-sm font-extrabold tabular-nums ${isCash ? 'text-rose-700' : 'text-amber-700'}">${isCash ? formatCurrency(l.cashAmount) : `ทุน ${formatCurrency(l.totalCost)}`}</p>
+                <p class="text-[10px] text-slate-400">${isCash ? 'ลงรายจ่ายแล้ว' : 'ตัดสต๊อกแล้ว'}</p>
+              </div>
+              <button type="button" onclick="deleteActivityLog('${l.id}')" class="min-w-[36px] min-h-[36px] rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 text-xs font-bold cursor-pointer" title="ลบรายการนี้">🗑️</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+}
+
+function openCashPrizeModal(editId = null) {
+  ensureActivityState();
+  editingCashPrizeId = editId || null;
+  const existing = editId ? (appState.cashPrizes || []).find((x) => x.id === editId) : null;
+  document.getElementById('cpz-title').textContent = existing ? '✏️ แก้ไขเงินรางวัล' : '+ เพิ่มเงินรางวัล';
+  document.getElementById('cpz-name').value = existing ? (existing.name || '') : '';
+  document.getElementById('cpz-amount').value = existing ? String(existing.amount || 0) : '100';
+  document.getElementById('cpz-note').value = existing ? (existing.note || '') : '';
+  openModal('modal-cash-prize');
+}
+
+function saveCashPrizePreset() {
+  ensureActivityState();
+  const name = (document.getElementById('cpz-name')?.value || '').trim();
+  const amount = Math.max(0, round2(Number(document.getElementById('cpz-amount')?.value) || 0));
+  const note = (document.getElementById('cpz-note')?.value || '').trim();
+  if (!name || amount <= 0) {
+    showToast('กรุณากรอกชื่อรายการรางวัลและจำนวนเงินมากกว่า 0', 'error');
+    return;
+  }
+  if (editingCashPrizeId) {
+    const target = appState.cashPrizes.find((x) => x.id === editingCashPrizeId);
+    if (target) {
+      target.name = name;
+      target.amount = amount;
+      target.note = note;
+    }
+  } else {
+    appState.cashPrizes.push({ id: 'prize-' + Date.now(), name, amount, note });
+  }
+  saveState();
+  closeModal('modal-cash-prize');
+  renderActivityCashPrizes();
+  showToast(`บันทึกรายการเงินรางวัล "${name}" เรียบร้อย`);
+}
+
+function deleteCashPrizePreset(id) {
+  ensureActivityState();
+  const target = appState.cashPrizes.find((x) => x.id === id);
+  if (!target) return;
+  openConfirmDialog(
+    'ยืนยันลบรายการเงินรางวัล',
+    `ต้องการลบปุ่มเงินรางวัล "${target.name}" (${formatCurrency(target.amount)}) หรือไม่?`,
+    () => {
+      appState.cashPrizes = appState.cashPrizes.filter((x) => x.id !== id);
+      saveState();
+      renderActivityCashPrizes();
+      showToast(`ลบ "${target.name}" เรียบร้อย`);
+    },
+    'ยืนยันลบ',
+    true
+  );
+}
+
+function openGiveProductAwardModal(productId) {
+  const p = (appState.products || []).find((x) => x.id === productId);
+  if (!p) return;
+  const remain = getProductRemainingStock(p);
+  if (remain <= 0) {
+    showToast('สินค้าหมด ไม่สามารถแจกได้ กรุณาเติมสต๊อกก่อน', 'error');
+    return;
+  }
+  giveAwardContext = { type: 'product', productId: p.id, prizeId: null };
+  document.getElementById('ga-title').textContent = '🎁 แจกสินค้าในสต๊อก';
+  document.getElementById('ga-subtitle').textContent = p.name;
+  document.getElementById('ga-product-fields').classList.remove('hidden');
+  document.getElementById('ga-cash-fields').classList.add('hidden');
+  document.getElementById('ga-product-stock-info').textContent = `คงเหลือปัจจุบัน: ${remain} ${p.unit || ''} • ทุน/หน่วย ${formatCurrency(Number(p.cost) || 0)}`;
+  document.getElementById('ga-qty').value = '1';
+  document.getElementById('ga-qty').max = String(remain);
+  document.getElementById('ga-recipient').value = '';
+  document.getElementById('ga-note').value = '';
+  const btn = document.getElementById('ga-confirm-btn');
+  if (btn) {
+    btn.textContent = 'ยืนยันแจกสินค้า';
+    btn.className = 'flex-1 min-h-[46px] px-4 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-700 text-white text-sm font-bold cursor-pointer';
+  }
+  openModal('modal-give-award');
+}
+
+function openGiveCashAwardModal(prizeId) {
+  ensureActivityState();
+  const cz = appState.cashPrizes.find((x) => x.id === prizeId);
+  if (!cz) return;
+  giveAwardContext = { type: 'cash', productId: null, prizeId: cz.id };
+  document.getElementById('ga-title').textContent = '💵 แจกเงินรางวัล';
+  document.getElementById('ga-subtitle').textContent = cz.name;
+  document.getElementById('ga-product-fields').classList.add('hidden');
+  document.getElementById('ga-cash-fields').classList.remove('hidden');
+  document.getElementById('ga-cash-amount').value = String(cz.amount || 0);
+  document.getElementById('ga-payment-method').value = 'cash';
+  document.getElementById('ga-recipient').value = '';
+  document.getElementById('ga-note').value = cz.note || '';
+  const btn = document.getElementById('ga-confirm-btn');
+  if (btn) {
+    btn.textContent = 'ยืนยันจ่ายเงินรางวัล';
+    btn.className = 'flex-1 min-h-[46px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold cursor-pointer';
+  }
+  openModal('modal-give-award');
+}
+
+function confirmGiveAward() {
+  ensureActivityState();
+  const today = getTodayDateStr();
+  const nowIso = new Date().toISOString();
+  const recipient = (document.getElementById('ga-recipient')?.value || '').trim();
+  const note = (document.getElementById('ga-note')?.value || '').trim();
+
+  if (giveAwardContext.type === 'product') {
+    const p = (appState.products || []).find((x) => x.id === giveAwardContext.productId);
+    if (!p) return;
+    const remain = getProductRemainingStock(p);
+    const qty = Math.max(1, Math.floor(Number(document.getElementById('ga-qty')?.value) || 0));
+    if (qty > remain) {
+      showToast(`สต๊อกไม่พอ (คงเหลือ ${remain} ${p.unit || ''})`, 'error');
+      return;
+    }
+    const unitCost = Math.max(0, Number(p.cost) || 0);
+    const totalCost = round2(qty * unitCost);
+    p.giftQty = (Number(p.giftQty) || 0) + qty;
+    appState.activityLogs.unshift({
+      id: 'act-' + Date.now(),
+      date: today,
+      createdAt: nowIso,
+      type: 'product',
+      productId: p.id,
+      itemName: p.name,
+      qty,
+      unit: p.unit || '',
+      unitCost,
+      totalCost,
+      cashAmount: 0,
+      recipient,
+      note
+    });
+    saveState();
+    closeModal('modal-give-award');
+    renderActivities();
+    if (typeof renderStockTable === 'function') renderStockTable();
+    showToast(`แจก ${p.name} x${qty} เรียบร้อย (ตัดสต๊อกแล้ว)`);
+    return;
+  }
+
+  const cz = appState.cashPrizes.find((x) => x.id === giveAwardContext.prizeId);
+  if (!cz) return;
+  const amount = Math.max(0, round2(Number(document.getElementById('ga-cash-amount')?.value) || 0));
+  if (amount <= 0) {
+    showToast('กรุณาระบุจำนวนเงินรางวัลมากกว่า 0', 'error');
+    return;
+  }
+  const paymentMethod = document.getElementById('ga-payment-method')?.value || 'cash';
+  const expId = 'exp-' + Date.now();
+  const exp = {
+    id: expId,
+    date: today,
+    category: 'รางวัล/กิจกรรม/แจกฟรี',
+    title: `รางวัล: ${cz.name}${recipient ? ' (' + recipient + ')' : ''}`,
+    amount,
+    paymentMethod,
+    note: note || 'บันทึกอัตโนมัติจากเมนูกิจกรรม',
+    synced: false
+  };
+  appState.expenses = appState.expenses || [];
+  appState.expenses.unshift(exp);
+  if (appState.settings?.webhookUrl && typeof syncExpenseToSheet === 'function') {
+    syncExpenseToSheet(expId);
+  }
+  appState.activityLogs.unshift({
+    id: 'act-' + (Date.now() + 1),
+    date: today,
+    createdAt: nowIso,
+    type: 'cash',
+    prizeId: cz.id,
+    itemName: cz.name,
+    qty: 1,
+    unit: '',
+    unitCost: 0,
+    totalCost: 0,
+    cashAmount: amount,
+    paymentMethod,
+    recipient,
+    note,
+    expenseId: expId
+  });
+  saveState();
+  closeModal('modal-give-award');
+  renderHeaderAndKPIs();
+  renderExpenses();
+  renderActivities();
+  showToast(`จ่ายเงินรางวัล ${formatCurrency(amount)} และลงรายจ่ายเรียบร้อย`);
+}
+
+function deleteActivityLog(logId) {
+  ensureActivityState();
+  const idx = appState.activityLogs.findIndex((l) => l.id === logId);
+  if (idx === -1) return;
+  const l = appState.activityLogs[idx];
+  const isCash = l.type === 'cash';
+  openConfirmDialog(
+    'ยืนยันลบประวัติการแจกรางวัล',
+    isCash
+      ? `ต้องการลบ "${l.itemName}" (${formatCurrency(l.cashAmount)}) หรือไม่? (จะลบรายการรายจ่ายในแอปที่ผูกกันด้วย หากยังไม่ซิงก์)`
+      : `ต้องการลบ "${l.itemName} x${l.qty}" และคืนจำนวนกลับสต๊อกหรือไม่?`,
+    () => {
+      const i = appState.activityLogs.findIndex((x) => x.id === logId);
+      if (i === -1) return;
+      const item = appState.activityLogs[i];
+      if (item.type === 'product' && item.productId) {
+        const p = (appState.products || []).find((x) => x.id === item.productId);
+        if (p) p.giftQty = Math.max(0, (Number(p.giftQty) || 0) - (Number(item.qty) || 0));
+      } else if (item.type === 'cash' && item.expenseId) {
+        appState.expenses = (appState.expenses || []).filter((e) => !(e.id === item.expenseId && !e.synced));
+      }
+      appState.activityLogs.splice(i, 1);
+      saveState();
+      renderHeaderAndKPIs();
+      renderExpenses();
+      if (typeof renderStockTable === 'function') renderStockTable();
+      renderActivities();
+      showToast(`ลบรายการ "${item.itemName}" เรียบร้อย`);
+    },
+    'ยืนยันลบ',
+    true
+  );
+}
