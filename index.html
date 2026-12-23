@@ -59,6 +59,9 @@
       <button type="button" data-tab="catalog" onclick="switchTab('catalog')" class="nav-tab px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition">
         <span>สินค้า & ราคาคันเบ็ด</span>
       </button>
+      <button type="button" data-tab="activities" onclick="switchTab('activities')" class="nav-tab px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition flex items-center gap-1.5">
+        <span>🎁 กิจกรรม</span>
+      </button>
     </div>
   </header>
 
@@ -188,6 +191,7 @@
           <option value="เครื่องดื่ม/ของชำ">เครื่องดื่ม/ของชำ</option>
           <option value="ปล่อยปลา/พันธุ์ปลา">ปล่อยปลา/พันธุ์ปลา</option>
           <option value="ค่าน้ำ/ค่าไฟ/ซ่อมบำรุง">ค่าน้ำ/ค่าไฟ/ซ่อมบำรุง</option>
+          <option value="รางวัล/กิจกรรม/แจกฟรี">รางวัล/กิจกรรม/แจกฟรี</option>
           <option value="อื่นๆ">อื่นๆ</option>
         </select>
         <input id="exp-search-input" type="text" oninput="renderExpenses()" placeholder="ค้นหารายการ / ร้านค้า / หมายเหตุ..." class="flex-1 min-w-[200px] min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
@@ -230,6 +234,7 @@
                 <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">ยอดยกมา</th>
                 <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">ยอดสั่งซื้อ</th>
                 <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">ยอดขาย</th>
+                <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40 bg-fuchsia-900/40">แจกรางวัล</th>
                 <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">ยอดคงเหลือ</th>
                 <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">ราคาทุนต่อหน่วย</th>
                 <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">ราคาขายต่อหน่วย</th>
@@ -303,6 +308,78 @@
           <button type="button" onclick="confirmLoadSampleData()" class="min-h-[42px] px-4 py-2 rounded-xl bg-white hover:bg-brand-50 border border-slate-300 text-brand-800 text-xs sm:text-sm font-bold cursor-pointer transition">📋 โหลดบิลตัวอย่าง</button>
           <button type="button" onclick="confirmResetAllData()" class="min-h-[42px] px-4 py-2 rounded-xl bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 text-xs sm:text-sm font-bold cursor-pointer transition">⚠️ ล้างข้อมูลทั้งหมด</button>
         </div>
+      </div>
+    </section>
+
+    <!-- แท็บ 5: กิจกรรม & แจกรางวัล -->
+    <section id="tab-activities" class="tab-panel hidden space-y-4">
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3">
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5">
+          <p class="text-[11px] font-semibold text-slate-500">รายการแจกวันนี้</p>
+          <p id="act-kpi-count" class="text-xl font-extrabold text-slate-900 tabular-nums mt-1">0</p>
+        </div>
+        <div class="bg-fuchsia-50/70 rounded-2xl border border-fuchsia-200 p-3.5">
+          <p class="text-[11px] font-semibold text-fuchsia-700">สินค้าแจกรางวัลวันนี้</p>
+          <p id="act-kpi-product-qty" class="text-xl font-extrabold text-fuchsia-800 tabular-nums mt-1">0 ชิ้น</p>
+        </div>
+        <div class="bg-amber-50/70 rounded-2xl border border-amber-200 p-3.5">
+          <p class="text-[11px] font-semibold text-amber-700">ต้นทุนของแจกวันนี้</p>
+          <p id="act-kpi-product-cost" class="text-xl font-extrabold text-amber-800 tabular-nums mt-1">฿0.00</p>
+        </div>
+        <div class="bg-rose-50/70 rounded-2xl border border-rose-200 p-3.5">
+          <p class="text-[11px] font-semibold text-rose-700">เงินรางวัลที่จ่ายวันนี้</p>
+          <p id="act-kpi-cash-total" class="text-xl font-extrabold text-rose-800 tabular-nums mt-1">฿0.00</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <!-- ฝั่งซ้าย: สินค้าในสต๊อกสำหรับแจกรางวัล -->
+        <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3">
+          <div>
+            <h2 class="text-base sm:text-lg font-extrabold text-slate-900">🎁 แจกสินค้าในสต๊อก</h2>
+            <p class="text-xs text-slate-500">ตัดจำนวนลงคอลัมน์ "แจกรางวัล" ในตารางสต๊อก (ไม่บวกยอดขาย และไม่ลงรายจ่ายซ้ำ)</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <select id="act-prod-category" onchange="renderActivityCatalog()" class="min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold">
+              <option value="all">ทุกหมวดหมู่</option>
+            </select>
+            <input id="act-prod-search" type="text" oninput="renderActivityCatalog()" placeholder="ค้นหาสินค้าที่จะแจก..." class="flex-1 min-w-[160px] min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm" />
+          </div>
+          <div id="act-products-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-80 overflow-y-auto pr-1"></div>
+        </div>
+
+        <!-- ฝั่งขวา: รายการเงินรางวัล -->
+        <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <h2 class="text-base sm:text-lg font-extrabold text-slate-900">💵 เงินรางวัล</h2>
+              <p class="text-xs text-slate-500">กดเลือกเพื่อแจกและลงรายจ่ายให้อัตโนมัติ</p>
+            </div>
+            <button type="button" onclick="openCashPrizeModal()" class="min-h-[40px] px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer transition shrink-0">+ เพิ่มเงินรางวัล</button>
+          </div>
+          <div id="act-cash-prizes-list" class="space-y-2 max-h-80 overflow-y-auto pr-1"></div>
+        </div>
+      </div>
+
+      <!-- ประวัติการแจกรางวัล (รูปแบบเหมือนหน้าประวัติ & สรุปยอด) -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-base sm:text-lg font-extrabold text-slate-900">📜 ประวัติการแจกรางวัล & กิจกรรม</h3>
+            <p class="text-xs text-slate-500">บันทึกทุกรายการทั้งสินค้าในสต๊อกและเงินรางวัล (ลบรายการสินค้าจะคืนสต๊อกให้ทันที)</p>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <input id="act-date-filter" type="date" onchange="renderActivityHistory()" class="min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-semibold" />
+          <select id="act-type-filter" onchange="renderActivityHistory()" class="min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-semibold">
+            <option value="all">ทุกประเภท</option>
+            <option value="product">สินค้าในสต๊อก</option>
+            <option value="cash">เงินรางวัล</option>
+          </select>
+          <input id="act-search-input" type="text" oninput="renderActivityHistory()" placeholder="ค้นหาชื่อรางวัล / ผู้รับ / หมายเหตุ..." class="flex-1 min-w-[180px] min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm" />
+          <button type="button" onclick="clearActivityFilters()" class="min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs sm:text-sm font-bold text-slate-800 cursor-pointer transition">ล้างตัวกรอง</button>
+        </div>
+        <div id="act-history-list" class="space-y-2.5"></div>
       </div>
     </section>
   </main>
@@ -645,7 +722,7 @@
       <div class="flex items-start justify-between gap-2">
         <div>
           <h3 class="text-base font-extrabold text-slate-900">แก้ไขข้อมูลร้าน & เงื่อนไขปลาชั่งออก</h3>
-          <p id="set-app-version" class="mt-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-bold">เวอร์ชันเว็บ v2.7.9 • อัปเดต 22/12/2026</p>
+          <p id="set-app-version" class="mt-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-bold">เวอร์ชันเว็บ v2.8.0 • อัปเดต 22/12/2026</p>
         </div>
         <button type="button" onclick="closeModal('modal-settings')" class="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer leading-none">×</button>
       </div>
@@ -973,6 +1050,86 @@
     </div>
   </div>
 
+  <!-- Modal: เพิ่ม/แก้ไขรายการเงินรางวัล -->
+  <div id="modal-cash-prize" class="fixed inset-0 z-[57] hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 id="cpz-title" class="text-lg font-extrabold text-slate-900">+ เพิ่มเงินรางวัล</h3>
+          <p class="text-xs text-slate-500 mt-0.5">บันทึกเป็นปุ่มให้กดเลือกแจกได้เร็วเหมือนรายการสินค้า</p>
+        </div>
+        <button type="button" onclick="closeModal('modal-cash-prize')" class="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 text-2xl font-bold cursor-pointer">×</button>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label for="cpz-name" class="block text-xs font-bold text-slate-700 mb-1">ชื่อรายการรางวัล</label>
+          <input id="cpz-name" type="text" placeholder="เช่น รางวัลปลากิโลสูงสุด" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm" />
+        </div>
+        <div>
+          <label for="cpz-amount" class="block text-xs font-bold text-slate-700 mb-1">จำนวนเงินรางวัล (บาท)</label>
+          <input id="cpz-amount" type="number" min="1" step="1" value="100" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-base font-extrabold tabular-nums" />
+        </div>
+        <div>
+          <label for="cpz-note" class="block text-xs font-bold text-slate-700 mb-1">หมายเหตุ (ไม่บังคับ)</label>
+          <input id="cpz-note" type="text" placeholder="เช่น รอบวันเสาร์-อาทิตย์" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm" />
+        </div>
+      </div>
+      <div class="flex gap-2 pt-2 border-t border-slate-100">
+        <button type="button" onclick="closeModal('modal-cash-prize')" class="min-h-[46px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold cursor-pointer">ยกเลิก</button>
+        <button type="button" onclick="saveCashPrizePreset()" class="flex-1 min-h-[46px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold cursor-pointer">บันทึกเงินรางวัล</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: ยืนยันแจกรางวัล (สินค้า / เงินสด) -->
+  <div id="modal-give-award" class="fixed inset-0 z-[58] hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 id="ga-title" class="text-lg font-extrabold text-slate-900">🎁 แจกรางวัล</h3>
+          <p id="ga-subtitle" class="text-xs text-slate-500 mt-0.5"></p>
+        </div>
+        <button type="button" onclick="closeModal('modal-give-award')" class="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 text-2xl font-bold cursor-pointer">×</button>
+      </div>
+      <div class="space-y-3">
+        <div id="ga-product-fields" class="hidden space-y-2">
+          <div class="rounded-xl bg-fuchsia-50 border border-fuchsia-200 px-3 py-2 text-xs font-bold text-fuchsia-900" id="ga-product-stock-info"></div>
+          <div>
+            <label for="ga-qty" class="block text-xs font-bold text-slate-700 mb-1">จำนวนที่แจก</label>
+            <input id="ga-qty" type="number" min="1" step="1" value="1" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-base font-extrabold text-center tabular-nums" />
+          </div>
+        </div>
+        <div id="ga-cash-fields" class="hidden space-y-2.5">
+          <div>
+            <label for="ga-cash-amount" class="block text-xs font-bold text-slate-700 mb-1">จำนวนเงินรางวัลที่จ่าย (บาท)</label>
+            <input id="ga-cash-amount" type="number" min="1" step="1" value="100" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-base font-extrabold text-center tabular-nums" />
+          </div>
+          <div>
+            <label for="ga-payment-method" class="block text-xs font-bold text-slate-700 mb-1">ช่องทางจ่ายเงินรางวัล</label>
+            <select id="ga-payment-method" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-semibold">
+              <option value="cash">เงินสด</option>
+              <option value="transfer">โอนเงิน / QR</option>
+              <option value="other">อื่นๆ</option>
+            </select>
+          </div>
+          <p class="text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">เมื่อยืนยัน ระบบจะบันทึกเป็นรายจ่ายหมวด "รางวัล/กิจกรรม/แจกฟรี" ให้อัตโนมัติ</p>
+        </div>
+        <div>
+          <label for="ga-recipient" class="block text-xs font-bold text-slate-700 mb-1">ชื่อผู้รับรางวัล / บิล (ไม่บังคับ)</label>
+          <input id="ga-recipient" type="text" placeholder="เช่น คุณเอ / บิล #005" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm" />
+        </div>
+        <div>
+          <label for="ga-note" class="block text-xs font-bold text-slate-700 mb-1">หมายเหตุกิจกรรม (ไม่บังคับ)</label>
+          <input id="ga-note" type="text" placeholder="เช่น แจกกิจกรรมประจำวัน" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm" />
+        </div>
+      </div>
+      <div class="flex gap-2 pt-2 border-t border-slate-100">
+        <button type="button" onclick="closeModal('modal-give-award')" class="min-h-[46px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold cursor-pointer">ยกเลิก</button>
+        <button type="button" id="ga-confirm-btn" onclick="confirmGiveAward()" class="flex-1 min-h-[46px] px-4 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-700 text-white text-sm font-bold cursor-pointer">ยืนยันแจกรางวัล</button>
+      </div>
+    </div>
+  </div>
+
   <script src="assets/js/app.js"></script>
   <!-- Modal: ชำระเงินบางรายการ (เลือกเป็นรายการ) -->
   <div id="modal-partial-pay" class="fixed inset-0 z-[56] hidden modal-backdrop flex items-center justify-center p-4">
@@ -1056,6 +1213,10 @@
               <input id="rs-edit-sold" type="number" min="0" step="1" oninput="updateRestockEditPreview()" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-bold tabular-nums" />
             </div>
             <div>
+              <label for="rs-edit-gift" class="block text-xs font-bold text-fuchsia-700 mb-1">แจกรางวัล</label>
+              <input id="rs-edit-gift" type="number" min="0" step="1" oninput="updateRestockEditPreview()" class="w-full min-h-[44px] px-3 rounded-xl border border-fuchsia-300 text-sm font-bold tabular-nums" />
+            </div>
+            <div class="col-span-2">
               <label for="rs-edit-cost" class="block text-xs font-bold text-slate-700 mb-1">ราคาทุน/หน่วย (บาท)</label>
               <input id="rs-edit-cost" type="number" min="0" step="0.01" oninput="updateRestockEditPreview()" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-bold tabular-nums" />
             </div>
