@@ -22,6 +22,13 @@ function toDriveThumbnailUrl_(raw) {
   return id ? ('https://drive.google.com/thumbnail?id=' + id + '&sz=w600') : s;
 }
 
+function safeCell_(val) {
+  if (val === null || val === undefined) return '';
+  if (typeof val === 'number' || typeof val === 'boolean') return val;
+  const s = String(val);
+  return /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
+}
+
 function stripBase64Deep_(val) {
   if (typeof val === 'string') {
     return val.indexOf('data:image/') === 0 ? '' : val;
@@ -72,17 +79,17 @@ function appendDailyActivitySnapshot_(ss, dateVal, activityItems) {
   const rows = items.map(function(it) {
     const recNote = [String(it.recipient || '').trim(), String(it.note || '').trim()].filter(Boolean).join(' • ');
     return [
-      String(it.id || ''),
+      safeCell_(it.id || ''),
       dKey,
-      String(it.time || ''),
-      String(it.type || ''),
-      String(it.itemName || ''),
+      safeCell_(it.time || ''),
+      safeCell_(it.type || ''),
+      safeCell_(it.itemName || ''),
       Math.max(0, Number(it.qty) || 0),
-      String(it.unit || ''),
+      safeCell_(it.unit || ''),
       Math.max(0, Number(it.value) || 0),
-      String(it.paymentMethod || ''),
-      recNote,
-      String(it.expenseId || '')
+      safeCell_(it.paymentMethod || ''),
+      safeCell_(recNote),
+      safeCell_(it.expenseId || '')
     ];
   });
 
@@ -397,28 +404,47 @@ function doPost(e) {
 
     if (action === 'upload_image') {
       const b64 = String(data.imageBase64 || '');
-      if (b64.indexOf('data:image/') !== 0) {
-        return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'รูปแบบรูปภาพไม่ถูกต้อง' })).setMimeType(ContentService.MimeType.JSON);
+      const mimeMatch = b64.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,/i);
+      if (!mimeMatch) {
+        return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'รองรับเฉพาะไฟล์รูปภาพ JPEG, PNG หรือ WebP เท่านั้น' })).setMimeType(ContentService.MimeType.JSON);
       }
-      const folderName = String(data.folderName || 'รูปสินค้า_บ่อตกปลาสาย4');
-      const fileName = String(data.fileName || ('img_' + Date.now() + '.jpg'));
-      const uploaded = uploadBase64Image_(b64, data.imageMimeType || 'image/jpeg', fileName, folderName);
+      const rawB64 = b64.slice(mimeMatch[0].length);
+      if (rawB64.length > 7 * 1024 * 1024) {
+        return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'ไฟล์รูปภาพใหญ่เกิน 5 MB' })).setMimeType(ContentService.MimeType.JSON);
+      }
+      const ALLOWED_FOLDERS = {
+        'รูปสินค้า_บ่อตกปลาสาย4': true,
+        'สลิปโอนเงิน_บ่อตกปลาสาย4': true,
+        'ใบเสร็จ_บ่อตกปลาสาย4': true,
+        'บิลรายจ่าย_บ่อตกปลาสาย4': true
+      };
+      const reqFolder = String(data.folderName || 'รูปสินค้า_บ่อตกปลาสาย4').trim();
+      const folderName = ALLOWED_FOLDERS[reqFolder] ? reqFolder : 'รูปสินค้า_บ่อตกปลาสาย4';
+      const rawName = String(data.fileName || ('img_' + Date.now() + '.jpg')).replace(/[\\/\r\n\t:*?"<>|]/g, '_').slice(0, 120);
+      const safeMime = mimeMatch[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : mimeMatch[1].toLowerCase();
+      const uploaded = uploadBase64Image_(b64, safeMime, rawName, folderName);
       return ContentService.createTextOutput(JSON.stringify({ ok: true, fileId: uploaded.fileId, fileUrl: uploaded.fileUrl, imageUrl: uploaded.imageUrl })).setMimeType(ContentService.MimeType.JSON);
     }
 
     if (action === 'save_state') {
-      const folder = getOrCreateFolder_('ข้อมูลระบบ_บ่อตกปลาสาย4');
-      const fileName = 'pos_data.json';
-      const content = JSON.stringify(stripBase64Deep_(data.state || {}));
-      const files = folder.getFilesByName(fileName);
-      let file;
-      if (files.hasNext()) {
-        file = files.next();
-        file.setContent(content);
-      } else {
-        file = folder.createFile(fileName, content, MimeType.PLAIN_TEXT);
+      const lock = LockService.getScriptLock();
+      lock.waitLock(15000);
+      try {
+        const folder = getOrCreateFolder_('ข้อมูลระบบ_บ่อตกปลาสาย4');
+        const fileName = 'pos_data.json';
+        const content = JSON.stringify(stripBase64Deep_(data.state || {}));
+        const files = folder.getFilesByName(fileName);
+        let file;
+        if (files.hasNext()) {
+          file = files.next();
+          file.setContent(content);
+        } else {
+          file = folder.createFile(fileName, content, MimeType.PLAIN_TEXT);
+        }
+        return ContentService.createTextOutput(JSON.stringify({ ok: true, fileId: file.getId(), fileUrl: file.getUrl(), savedAt: new Date().toISOString() })).setMimeType(ContentService.MimeType.JSON);
+      } finally {
+        lock.releaseLock();
       }
-      return ContentService.createTextOutput(JSON.stringify({ ok: true, fileId: file.getId(), fileUrl: file.getUrl(), savedAt: new Date().toISOString() })).setMimeType(ContentService.MimeType.JSON);
     }
 
     if (action === 'load_state') {
@@ -851,7 +877,7 @@ function doPost(e) {
         }
         const nextRow = expSheet.getLastRow() + 1;
         const imageFormula = thumbUrl ? ('=IMAGE(H' + nextRow + ')') : '';
-        expSheet.appendRow([expId, String(exp.date || ''), exp.category || '', exp.title || '', exp.amount || 0, exp.paymentMethodLabel || '', exp.note || '', thumbUrl, imageFormula]);
+        expSheet.appendRow([safeCell_(expId), String(exp.date || ''), safeCell_(exp.category || ''), safeCell_(exp.title || ''), exp.amount || 0, safeCell_(exp.paymentMethodLabel || ''), safeCell_(exp.note || ''), thumbUrl, imageFormula]);
         expSheet.getRange(nextRow, 2).setNumberFormat('@');
         formatSheetAsTable_(expSheet, expHeaders, { headerBg: '#9f1239', currencyCols: [5], imageCol: 9, imageRowHeight: 90 });
         if (exp.date) recalcDailySummary_(ss, exp.date);
@@ -924,7 +950,7 @@ function doPost(e) {
         if (!existingBillRowMap[bId]) {
           const nextBillRow = billsSheet.getLastRow() + 1;
           const receiptFormula = receiptLink ? ('=IMAGE(R' + nextBillRow + ')') : '';
-          billsSheet.appendRow([bId, bDate, b.billNo, b.customerName, b.spot, b.type, b.rodsText, b.ordersText, b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, b.paymentMethod, totalReceived, b.change || 0, receiptLink, receiptFormula]);
+          billsSheet.appendRow([safeCell_(bId), bDate, safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(b.spot), safeCell_(b.type), safeCell_(b.rodsText), safeCell_(b.ordersText), b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, safeCell_(b.paymentMethod), totalReceived, b.change || 0, receiptLink, receiptFormula]);
           billsSheet.getRange(nextBillRow, 2).setNumberFormat('@');
           existingBillRowMap[bId] = { rowNum: nextBillRow, receiptLink: receiptLink, paidCol: totalReceived };
         } else {
@@ -958,7 +984,7 @@ function doPost(e) {
             const slipLink = resolveImageLink_(rd.slipImageUrl || '', 'สลิปโอนเงิน_บ่อตกปลาสาย4', 'slip_' + (b.billNo || 'bill') + '_' + Date.now() + '.jpg');
             const nextSlipRow = slipSheet.getLastRow() + 1;
             const slipFormula = slipLink ? ('=IMAGE(H' + nextSlipRow + ')') : '';
-            slipSheet.appendRow([bId, bDate, b.billNo, b.customerName, lbl, rd.paymentMethodLabel || b.paymentMethod || '', amt, slipLink, slipFormula]);
+            slipSheet.appendRow([safeCell_(bId), bDate, safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(lbl), safeCell_(rd.paymentMethodLabel || b.paymentMethod || ''), amt, slipLink, slipFormula]);
             slipSheet.getRange(nextSlipRow, 2).setNumberFormat('@');
             existingSlipKeys.add(cKey);
             addedSlipRows = true;
@@ -972,7 +998,7 @@ function doPost(e) {
             const slipLink = resolveImageLink_(su, 'สลิปโอนเงิน_บ่อตกปลาสาย4', 'slip_' + (b.billNo || 'bill') + '_' + (si + 1) + '_' + Date.now() + '.jpg');
             const nextSlipRow = slipSheet.getLastRow() + 1;
             const slipFormula = slipLink ? ('=IMAGE(H' + nextSlipRow + ')') : '';
-            slipSheet.appendRow([bId, bDate, b.billNo, b.customerName, lbl, b.paymentMethod || '', amt, slipLink, slipFormula]);
+            slipSheet.appendRow([safeCell_(bId), bDate, safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(lbl), safeCell_(b.paymentMethod || ''), amt, slipLink, slipFormula]);
             slipSheet.getRange(nextSlipRow, 2).setNumberFormat('@');
             existingSlipKeys.add(cKey);
             addedSlipRows = true;
@@ -983,7 +1009,7 @@ function doPost(e) {
           const cKey = bId + '|' + lbl + '|' + amt;
           if (!existingSlipKeys.has(cKey)) {
             const nextSlipRow = slipSheet.getLastRow() + 1;
-            slipSheet.appendRow([bId, bDate, b.billNo, b.customerName, lbl, b.paymentMethod || '', amt, '', '']);
+            slipSheet.appendRow([safeCell_(bId), bDate, safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(lbl), safeCell_(b.paymentMethod || ''), amt, '', '']);
             slipSheet.getRange(nextSlipRow, 2).setNumberFormat('@');
             existingSlipKeys.add(cKey);
             addedSlipRows = true;
@@ -1000,8 +1026,28 @@ function doPost(e) {
       recalcDailySummary_(ss, dateVal);
       const stockSaved = appendDailyStockSnapshot_(ss, dateVal, data.stockSnapshot);
       const activitySaved = appendDailyActivitySnapshot_(ss, dateVal, data.activityDetails);
+      let backupSaved = false;
+      try {
+        const dKeyBackup = normalizeDateKey_(dateVal || '');
+        if (dKeyBackup) {
+          const dataFolder = getOrCreateFolder_('ข้อมูลระบบ_บ่อตกปลาสาย4');
+          const curFiles = dataFolder.getFilesByName('pos_data.json');
+          if (curFiles.hasNext()) {
+            const rawJson = curFiles.next().getBlob().getDataAsString('UTF-8');
+            const backupFolder = getOrCreateFolder_('สำรองข้อมูล_บ่อตกปลาสาย4');
+            const backupName = 'backup_pos_data_' + dKeyBackup + '.json';
+            const oldBackups = backupFolder.getFilesByName(backupName);
+            if (oldBackups.hasNext()) {
+              oldBackups.next().setContent(rawJson);
+            } else {
+              backupFolder.createFile(backupName, rawJson, MimeType.PLAIN_TEXT);
+            }
+            backupSaved = true;
+          }
+        }
+      } catch (bkErr) {}
       SpreadsheetApp.flush();
-      return ContentService.createTextOutput(JSON.stringify({ ok: true, sheets: { summary: true, bills: true, stock: stockSaved, activity: activitySaved } })).setMimeType(ContentService.MimeType.JSON);
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, sheets: { summary: true, bills: true, stock: stockSaved, activity: activitySaved, backup: backupSaved } })).setMimeType(ContentService.MimeType.JSON);
     } finally {
       lock.releaseLock();
     }
