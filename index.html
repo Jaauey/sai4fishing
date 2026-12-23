@@ -84,7 +84,7 @@
         <p id="kpi-today-sales" class="text-xl sm:text-2xl font-extrabold text-emerald-600 tabular-nums mt-1">฿0</p>
       </div>
       <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
-        <p class="text-[11px] font-semibold text-slate-500">คงเหลือสุทธิวันนี้ (หักรายจ่าย)</p>
+        <p class="text-[11px] font-semibold text-slate-500">คงเหลือสุทธิวันนี้ (หักต้นทุน+รายจ่าย)</p>
         <p id="kpi-today-net" class="text-xl sm:text-2xl font-extrabold text-slate-900 tabular-nums mt-1">฿0</p>
       </div>
     </div>
@@ -301,14 +301,7 @@
         <div id="products-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5"></div>
       </div>
 
-      <!-- แยกปุ่มอันตราย/ใช้งานนานๆ ครั้งไว้ด้านล่าง ป้องกันกดพลาด -->
-      <div class="bg-slate-100/80 rounded-2xl border border-dashed border-slate-300 p-4 flex flex-wrap items-center justify-between gap-3">
-        <p class="text-xs font-semibold text-slate-600">จัดการข้อมูลระบบ (ใช้งานเฉพาะตอนเริ่มตั้งค่าหรือล้างข้อมูลเก่า)</p>
-        <div class="flex flex-wrap gap-2">
-          <button type="button" onclick="confirmLoadSampleData()" class="min-h-[42px] px-4 py-2 rounded-xl bg-white hover:bg-brand-50 border border-slate-300 text-brand-800 text-xs sm:text-sm font-bold cursor-pointer transition">📋 โหลดบิลตัวอย่าง</button>
-          <button type="button" onclick="confirmResetAllData()" class="min-h-[42px] px-4 py-2 rounded-xl bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 text-xs sm:text-sm font-bold cursor-pointer transition">⚠️ ล้างข้อมูลทั้งหมด</button>
-        </div>
-      </div>
+
     </section>
 
     <!-- แท็บ 5: กิจกรรม & แจกรางวัล -->
@@ -411,7 +404,10 @@
           <h4 class="text-xs font-extrabold text-indigo-950">🛒 สินค้าเพิ่มเติม (ไม่บังคับ)</h4>
           <span id="nb-order-total-label" class="text-[11px] font-bold text-indigo-700 tabular-nums">฿0</span>
         </div>
-        <input id="nb-product-search" type="text" placeholder="ค้นหาชื่อสินค้า..." oninput="renderNewBillProducts()" class="w-full min-h-[40px] px-3 rounded-xl border border-indigo-200 bg-white text-xs" />
+        <div class="flex gap-2">
+          <input id="nb-product-search" type="text" placeholder="ค้นหาชื่อสินค้า..." oninput="renderNewBillProducts()" class="flex-1 min-w-0 min-h-[40px] px-3 rounded-xl border border-indigo-200 bg-white text-xs" />
+          <select id="nb-product-category" onchange="renderNewBillProducts()" class="min-h-[40px] px-2.5 rounded-xl border border-indigo-200 bg-white text-xs font-semibold text-slate-700 shrink-0"><option value="all">ทุกหมวดหมู่</option></select>
+        </div>
         <div id="nb-product-list" class="grid grid-cols-2 gap-1.5 max-h-40 overflow-y-auto pr-0.5"></div>
         <div id="nb-cart-wrap" class="hidden pt-2 border-t border-indigo-200/70 space-y-1.5">
           <p class="text-[11px] font-bold text-indigo-900">รายการที่เลือก:</p>
@@ -640,6 +636,16 @@
         <button type="button" onclick="downloadSummaryCsv()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer">CSV สรุป</button>
         <button type="button" onclick="copyBillsTsv()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer">คัดลอกรายการบิล</button>
         <button type="button" onclick="downloadBillsCsv()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer">CSV บิล</button>
+      </div>
+
+      <div id="cp-progress-wrap" class="hidden rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-1.5">
+        <div class="flex items-center justify-between gap-2 text-xs font-bold text-amber-900">
+          <span id="cp-progress-text" class="truncate">กำลังเตรียมข้อมูลปิดบ่อ...</span>
+          <span id="cp-progress-pct" class="tabular-nums shrink-0">0%</span>
+        </div>
+        <div class="w-full h-2.5 rounded-full bg-amber-100 overflow-hidden">
+          <div id="cp-progress-bar" class="h-full rounded-full bg-amber-500 transition-all duration-200" style="width:0%"></div>
+        </div>
       </div>
 
       <button id="cp-send-btn" type="button" onclick="handleClosePondSendClick()" class="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-extrabold cursor-pointer">ยืนยันปิดบ่อตกปลา & ส่งเข้า Google Sheet</button>
@@ -947,6 +953,8 @@
           </div>
           <h3 id="pbd-customer-name" class="text-base font-extrabold text-slate-900 mt-1"></h3>
           <p id="pbd-meta" class="text-[11px] text-slate-500 mt-0.5"></p>
+          <p id="pbd-bill-id" class="text-[10px] text-slate-400 font-mono mt-0.5"></p>
+          <a id="pbd-receipt-link" href="#" target="_blank" rel="noopener" class="hidden inline-block text-[11px] font-bold text-brand-700 underline mt-0.5">เปิดดูรูปใบเสร็จที่เก็บไว้ ↗</a>
           <p id="pbd-duration" class="hidden text-[11px] font-semibold text-brand-700 mt-0.5"></p>
         </div>
         <button type="button" onclick="closeModal('modal-paid-bill-detail')" class="no-print text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer">×</button>
@@ -1057,7 +1065,10 @@
             <h4 class="text-xs font-extrabold text-indigo-950">🛒 สินค้าเพิ่มเติม (ไม่บังคับ)</h4>
             <span id="wf-order-total-label" class="text-[11px] font-bold text-indigo-700 tabular-nums">฿0</span>
           </div>
-          <input id="wf-product-search" type="text" placeholder="ค้นหาชื่อสินค้า..." oninput="renderWeighFishProducts()" class="w-full min-h-[40px] px-3 rounded-xl border border-indigo-200 bg-white text-xs" />
+          <div class="flex gap-2">
+            <input id="wf-product-search" type="text" placeholder="ค้นหาชื่อสินค้า..." oninput="renderWeighFishProducts()" class="flex-1 min-w-0 min-h-[40px] px-3 rounded-xl border border-indigo-200 bg-white text-xs" />
+            <select id="wf-product-category" onchange="renderWeighFishProducts()" class="min-h-[40px] px-2.5 rounded-xl border border-indigo-200 bg-white text-xs font-semibold text-slate-700 shrink-0"><option value="all">ทุกหมวดหมู่</option></select>
+          </div>
           <div id="wf-product-list" class="grid grid-cols-2 gap-1.5 max-h-40 overflow-y-auto pr-0.5"></div>
           <div id="wf-cart-wrap" class="hidden pt-2 border-t border-indigo-200/70 space-y-1.5">
             <p class="text-[11px] font-bold text-indigo-900">รายการที่เลือก:</p>
