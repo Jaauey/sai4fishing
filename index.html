@@ -1297,7 +1297,7 @@
   </div>
 
   <!-- Modal: แจ้งเตือนให้ใส่รหัสผ่าน (API Token) สำหรับเครื่องใหม่ -->
-  <div id="modal-api-token-prompt" class="fixed inset-0 z-[80] hidden modal-backdrop flex items-center justify-center p-4">
+  <div id="modal-api-token-prompt" class="fixed inset-0 z-[90] hidden bg-slate-900/95 backdrop-blur-md flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
       <div class="space-y-1">
         <h3 class="text-lg font-extrabold text-slate-900">🔐 กรุณาใส่รหัสผ่าน (API Token)</h3>
@@ -1311,9 +1311,8 @@
         </div>
         <div id="atp-status" class="hidden rounded-xl p-2.5 text-xs font-bold"></div>
       </div>
-      <div class="flex gap-2 pt-2 border-t border-slate-100">
-        <button type="button" onclick="dismissApiTokenPrompt()" class="min-h-[44px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold cursor-pointer">ข้ามไปก่อน</button>
-        <button type="button" id="atp-submit-btn" onclick="submitApiTokenPrompt()" class="flex-1 min-h-[44px] px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold cursor-pointer">ยืนยัน &amp; เชื่อมต่อ</button>
+      <div class="flex pt-2 border-t border-slate-100">
+        <button type="button" id="atp-submit-btn" onclick="submitApiTokenPrompt()" class="w-full min-h-[46px] px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold cursor-pointer">ยืนยัน &amp; เข้าใช้งาน</button>
       </div>
     </div>
   </div>
