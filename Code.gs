@@ -55,6 +55,15 @@ function stripBase64Deep_(val) {
   return val;
 }
 
+function safeSetNumberFormat_(range, fmt) {
+  try {
+    range.setNumberFormat(fmt);
+  } catch (e) {
+    // Google Sheets Tables with typed columns reject programmatic setNumberFormat()
+  }
+  return range;
+}
+
 function appendDailyActivitySnapshot_(ss, dateVal, activityItems) {
   const dKey = normalizeDateKey_(dateVal || '');
   const items = Array.isArray(activityItems) ? activityItems : [];
@@ -161,8 +170,8 @@ function appendDailyActivitySnapshot_(ss, dateVal, activityItems) {
     ];
   });
 
-  actSheet.getRange(startRow, 2, rows.length, 2).setNumberFormat('@');
-  actSheet.getRange(startRow, 5, rows.length, 1).setNumberFormat('@');
+  safeSetNumberFormat_(actSheet.getRange(startRow, 2, rows.length, 2), '@');
+  safeSetNumberFormat_(actSheet.getRange(startRow, 5, rows.length, 1), '@');
   actSheet.getRange(startRow, 1, rows.length, colCount).setValues(rows);
 
   actSheet.getRange(startRow, 1, rows.length, 6).setHorizontalAlignment('center');
@@ -171,7 +180,7 @@ function appendDailyActivitySnapshot_(ss, dateVal, activityItems) {
   actSheet.getRange(startRow, 9, rows.length, 1).setHorizontalAlignment('left').setWrap(true);
   actSheet.getRange(startRow, 10, rows.length, 1).setHorizontalAlignment('center');
   actSheet.getRange(startRow, 11, rows.length, 1).setHorizontalAlignment('left').setWrap(true);
-  actSheet.getRange(startRow, 12, rows.length, 2).setHorizontalAlignment('right').setNumberFormat('#,##0.00');
+  safeSetNumberFormat_(actSheet.getRange(startRow, 12, rows.length, 2).setHorizontalAlignment('right'), '#,##0.00');
   actSheet.getRange(startRow, 14, rows.length, 1).setHorizontalAlignment('center').setFontWeight('bold');
   actSheet.getRange(startRow, 15, rows.length, 1).setHorizontalAlignment('left').setWrap(true);
   actSheet.getRange(startRow, 16, rows.length, 2).setHorizontalAlignment('center');
@@ -278,15 +287,15 @@ function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
     ];
   });
 
-  stockSheet.getRange(startRow, 1, rows.length, 1).setNumberFormat('@');
+  safeSetNumberFormat_(stockSheet.getRange(startRow, 1, rows.length, 1), '@');
   stockSheet.getRange(startRow, 1, rows.length, colCount).setValues(rows);
 
   stockSheet.getRange(startRow, 1, rows.length, 2).setHorizontalAlignment('center');
   stockSheet.getRange(startRow, 3, rows.length, 1).setHorizontalAlignment('left');
   stockSheet.getRange(startRow, 4, rows.length, 1).setHorizontalAlignment('center');
-  stockSheet.getRange(startRow, 5, rows.length, 5).setHorizontalAlignment('center').setNumberFormat('#,##0.##');
+  safeSetNumberFormat_(stockSheet.getRange(startRow, 5, rows.length, 5).setHorizontalAlignment('center'), '#,##0.##');
   stockSheet.getRange(startRow, 10, rows.length, 1).setHorizontalAlignment('center').setFontWeight('bold');
-  stockSheet.getRange(startRow, 11, rows.length, 6).setHorizontalAlignment('right').setNumberFormat('฿#,##0.00');
+  safeSetNumberFormat_(stockSheet.getRange(startRow, 11, rows.length, 6).setHorizontalAlignment('right'), '฿#,##0.00');
   stockSheet.getRange(startRow, 1, rows.length, colCount).setVerticalAlignment('middle')
     .setBorder(true, true, true, true, true, true, '#cbd5e1', SpreadsheetApp.BorderStyle.SOLID);
 
@@ -415,7 +424,7 @@ function recalcDailySummary_(ss, dateVal) {
     const emptyIdx = existingDates.findIndex(function(d) { return !d; });
     targetRow = emptyIdx >= 0 ? (emptyIdx + 2) : (summarySheet.getLastRow() + 1);
   }
-  summarySheet.getRange(targetRow, 1).setNumberFormat('@').setValue(dKey);
+  safeSetNumberFormat_(summarySheet.getRange(targetRow, 1), '@').setValue(dKey);
   const existingFormulaB = String(summarySheet.getRange(targetRow, 2).getFormula() || '');
   if (!existingFormulaB) {
     const formulaRow = [
@@ -471,12 +480,12 @@ function formatSheetAsTable_(sheet, headers, opts) {
     );
     if (options.currencyCols && options.currencyCols.length) {
       options.currencyCols.forEach(function(col) {
-        sheet.getRange(2, col, lastRow - 1, 1).setNumberFormat('#,##0.00');
+        safeSetNumberFormat_(sheet.getRange(2, col, lastRow - 1, 1), '#,##0.00');
       });
     }
     if (options.weightCols && options.weightCols.length) {
       options.weightCols.forEach(function(col) {
-        sheet.getRange(2, col, lastRow - 1, 1).setNumberFormat('#,##0.00');
+        safeSetNumberFormat_(sheet.getRange(2, col, lastRow - 1, 1), '#,##0.00');
       });
     }
     if (options.imageRowHeight && options.imageCol) {
@@ -788,8 +797,8 @@ function doPost(e) {
           // Formatting
           stockSheet.getRange(5, 1, rows.length, 1).setHorizontalAlignment('left');
           stockSheet.getRange(5, 2, rows.length, 1).setHorizontalAlignment('center');
-          stockSheet.getRange(5, 3, rows.length + 1, 4).setHorizontalAlignment('center').setNumberFormat('#,##0.##');
-          stockSheet.getRange(5, 7, rows.length + 1, 6).setHorizontalAlignment('right').setNumberFormat('฿#,##0.00');
+          safeSetNumberFormat_(stockSheet.getRange(5, 3, rows.length + 1, 4).setHorizontalAlignment('center'), '#,##0.##');
+          safeSetNumberFormat_(stockSheet.getRange(5, 7, rows.length + 1, 6).setHorizontalAlignment('right'), '฿#,##0.00');
           stockSheet.getRange(5, 1, rows.length, 12).setVerticalAlignment('middle');
           stockSheet.getRange(4, 1, rows.length + 2, 12).setBorder(true, true, true, true, true, true, '#cbd5e1', SpreadsheetApp.BorderStyle.SOLID);
           for (let i = 0; i < rows.length; i++) {
@@ -1081,8 +1090,8 @@ function doPost(e) {
           ? [safeCell_(expId), String(exp.date || ''), safeCell_(String(exp.time || '')), safeCell_(exp.category || ''), safeCell_(exp.title || ''), exp.amount || 0, safeCell_(exp.paymentMethodLabel || ''), safeCell_(exp.note || ''), thumbUrl, imageFormula]
           : [safeCell_(expId), String(exp.date || ''), safeCell_(exp.category || ''), safeCell_(exp.title || ''), exp.amount || 0, safeCell_(exp.paymentMethodLabel || ''), safeCell_(exp.note || ''), thumbUrl, imageFormula];
         expSheet.appendRow(expRow);
-        expSheet.getRange(nextRow, 2).setNumberFormat('@');
-        if (expHasTime) expSheet.getRange(nextRow, 3).setNumberFormat('@');
+        safeSetNumberFormat_(expSheet.getRange(nextRow, 2), '@');
+        if (expHasTime) safeSetNumberFormat_(expSheet.getRange(nextRow, 3), '@');
         formatSheetAsTable_(expSheet, expHeaders, { headerBg: '#9f1239', currencyCols: [5 + expOff], imageCol: 9 + expOff, imageRowHeight: 90, preserveHeaderWhenExists: true });
         if (exp.date) recalcDailySummary_(ss, exp.date);
         SpreadsheetApp.flush();
@@ -1173,9 +1182,9 @@ function doPost(e) {
             ? [safeCell_(bId), bDate, safeCell_(bTime), safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(b.spot), safeCell_(b.type), safeCell_(b.rodsText), safeCell_(b.ordersText), b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, safeCell_(b.paymentMethod), totalReceived, b.change || 0, receiptLink, receiptFormula, safeCell_(ticketStr)]
             : [safeCell_(bId), bDate, safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(b.spot), safeCell_(b.type), safeCell_(b.rodsText), safeCell_(b.ordersText), b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, safeCell_(b.paymentMethod), totalReceived, b.change || 0, receiptLink, receiptFormula, safeCell_(ticketStr)];
           billsSheet.appendRow(bRow);
-          billsSheet.getRange(nextBillRow, 2).setNumberFormat('@');
-          if (bHasTime) billsSheet.getRange(nextBillRow, 3).setNumberFormat('@');
-          billsSheet.getRange(nextBillRow, ticketColIdx).setNumberFormat('@');
+          safeSetNumberFormat_(billsSheet.getRange(nextBillRow, 2), '@');
+          if (bHasTime) safeSetNumberFormat_(billsSheet.getRange(nextBillRow, 3), '@');
+          safeSetNumberFormat_(billsSheet.getRange(nextBillRow, ticketColIdx), '@');
           if (receiptLink) receiptsLinked += 1;
           existingBillRowMap[bId] = { rowNum: nextBillRow, receiptLink: receiptLink, paidCol: totalReceived };
         } else {
@@ -1186,9 +1195,9 @@ function doPost(e) {
             ? [safeCell_(bId), bDate, safeCell_(bTime), safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(b.spot), safeCell_(b.type), safeCell_(b.rodsText), safeCell_(b.ordersText), b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, safeCell_(b.paymentMethod), totalReceived, b.change || 0, finalReceiptLink, finalReceiptFormula, safeCell_(ticketStr)]
             : [safeCell_(bId), bDate, safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(b.spot), safeCell_(b.type), safeCell_(b.rodsText), safeCell_(b.ordersText), b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, safeCell_(b.paymentMethod), totalReceived, b.change || 0, finalReceiptLink, finalReceiptFormula, safeCell_(ticketStr)];
           billsSheet.getRange(ex.rowNum, 1, 1, updRow.length).setValues([updRow]);
-          billsSheet.getRange(ex.rowNum, 2).setNumberFormat('@');
-          if (bHasTime) billsSheet.getRange(ex.rowNum, 3).setNumberFormat('@');
-          billsSheet.getRange(ex.rowNum, ticketColIdx).setNumberFormat('@');
+          safeSetNumberFormat_(billsSheet.getRange(ex.rowNum, 2), '@');
+          if (bHasTime) safeSetNumberFormat_(billsSheet.getRange(ex.rowNum, 3), '@');
+          safeSetNumberFormat_(billsSheet.getRange(ex.rowNum, ticketColIdx), '@');
           if (finalReceiptLink) {
             ex.receiptLink = finalReceiptLink;
             receiptsLinked += 1;
@@ -1225,8 +1234,8 @@ function doPost(e) {
               ? [safeCell_(bId), bDate, safeCell_(String(rd.time || bTime || '')), safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(lbl), safeCell_(rd.paymentMethodLabel || b.paymentMethod || ''), amt, slipLink, slipFormula]
               : [safeCell_(bId), bDate, safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(lbl), safeCell_(rd.paymentMethodLabel || b.paymentMethod || ''), amt, slipLink, slipFormula];
             slipSheet.appendRow(sRow);
-            slipSheet.getRange(nextSlipRow, 2).setNumberFormat('@');
-            if (sHasTime) slipSheet.getRange(nextSlipRow, 3).setNumberFormat('@');
+            safeSetNumberFormat_(slipSheet.getRange(nextSlipRow, 2), '@');
+            if (sHasTime) safeSetNumberFormat_(slipSheet.getRange(nextSlipRow, 3), '@');
             existingSlipKeys.add(cKey);
             addedSlipRows = true;
             slipRowsWritten += 1;
@@ -1245,8 +1254,8 @@ function doPost(e) {
               ? [safeCell_(bId), bDate, safeCell_(bTime), safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(lbl), safeCell_(b.paymentMethod || ''), amt, slipLink, slipFormula]
               : [safeCell_(bId), bDate, safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(lbl), safeCell_(b.paymentMethod || ''), amt, slipLink, slipFormula];
             slipSheet.appendRow(sRow);
-            slipSheet.getRange(nextSlipRow, 2).setNumberFormat('@');
-            if (sHasTime) slipSheet.getRange(nextSlipRow, 3).setNumberFormat('@');
+            safeSetNumberFormat_(slipSheet.getRange(nextSlipRow, 2), '@');
+            if (sHasTime) safeSetNumberFormat_(slipSheet.getRange(nextSlipRow, 3), '@');
             existingSlipKeys.add(cKey);
             addedSlipRows = true;
             slipRowsWritten += 1;
@@ -1261,8 +1270,8 @@ function doPost(e) {
               ? [safeCell_(bId), bDate, safeCell_(bTime), safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(lbl), safeCell_(b.paymentMethod || ''), amt, '', '']
               : [safeCell_(bId), bDate, safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(lbl), safeCell_(b.paymentMethod || ''), amt, '', ''];
             slipSheet.appendRow(sRow);
-            slipSheet.getRange(nextSlipRow, 2).setNumberFormat('@');
-            if (sHasTime) slipSheet.getRange(nextSlipRow, 3).setNumberFormat('@');
+            safeSetNumberFormat_(slipSheet.getRange(nextSlipRow, 2), '@');
+            if (sHasTime) safeSetNumberFormat_(slipSheet.getRange(nextSlipRow, 3), '@');
             existingSlipKeys.add(cKey);
             addedSlipRows = true;
             slipRowsWritten += 1;
