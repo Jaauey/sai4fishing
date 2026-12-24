@@ -1379,13 +1379,13 @@ function renderWeighFishTicketSummary() {
 function renderWalkinOrderTicketSummary() {
   const dispEl = document.getElementById('op-ticket-display');
   const bannerEl = document.getElementById('op-ticket-match-banner');
+  const reopenBtn = document.getElementById('op-reopen-unpaid-btn');
   if (dispEl) {
     dispEl.textContent = walkinOrderTickets.length > 0 ? walkinOrderTickets.map((t) => `#${t}`).join(', ') : 'ยังไม่ระบุ';
   }
-  if (!bannerEl) return;
   if (walkinOrderTickets.length === 0) {
-    bannerEl.classList.add('hidden');
-    bannerEl.innerHTML = '';
+    if (bannerEl) { bannerEl.classList.add('hidden'); bannerEl.innerHTML = ''; }
+    if (reopenBtn) reopenBtn.classList.add('hidden');
     return;
   }
   const owners = findTodayTicketOwnerMap(getTodayDateStr());
@@ -1398,14 +1398,20 @@ function renderWalkinOrderTicketSummary() {
     bannerEl.className = isPaid
       ? 'rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-800'
       : 'rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-bold text-emerald-800';
-    bannerEl.innerHTML = isPaid
-      ? `พบบิลปิดแล้ววันนี้ #${escapeHtml(matched.bill.billNo)} (${escapeHtml(matched.bill.customerName)}) จากตั๋ว #${matched.ticket} — จะเปิดบิลขึ้นมาใหม่และเพิ่มสินค้าเข้าในบิล`
-      : `พบบิลที่เปิดอยู่วันนี้ #${escapeHtml(matched.bill.billNo)} (${escapeHtml(matched.bill.customerName)}) จากตั๋ว #${matched.ticket} — จะเพิ่มสินค้าเข้าในบิลนี้`;
-    bannerEl.classList.remove('hidden');
+    if (reopenBtn) reopenBtn.classList.toggle('hidden', orderPickerMode !== 'walkin');
+    if (bannerEl) {
+      bannerEl.innerHTML = isPaid
+        ? `พบบิลปิดแล้ววันนี้ #${escapeHtml(matched.bill.billNo)} (${escapeHtml(matched.bill.customerName)}) จากตั๋ว #${matched.ticket} — กดไปหน้าชำระเงินเพื่อเปิดบิลและชำระทันที หรือกดเปิดบิลเดิมไว้ก่อน`
+        : `พบบิลที่เปิดอยู่วันนี้ #${escapeHtml(matched.bill.billNo)} (${escapeHtml(matched.bill.customerName)}) จากตั๋ว #${matched.ticket} — กดไปหน้าชำระเงินเพื่อชำระทันที หรือกดเปิดบิลเดิมไว้ก่อน`;
+      bannerEl.classList.remove('hidden');
+    }
   } else {
-    bannerEl.className = 'rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-semibold text-slate-600';
-    bannerEl.innerHTML = 'ไม่พบบิลวันนี้ที่ตรงกับเลขตั๋วนี้ — จะบันทึกเป็นสินค้าไม่ระบุบิลปกติ';
-    bannerEl.classList.remove('hidden');
+    if (reopenBtn) reopenBtn.classList.add('hidden');
+    if (bannerEl) {
+      bannerEl.className = 'rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-semibold text-slate-600';
+      bannerEl.innerHTML = 'ไม่พบบิลวันนี้ที่ตรงกับเลขตั๋วนี้ — จะบันทึกเป็นสินค้าไม่ระบุบิลปกติ';
+      bannerEl.classList.remove('hidden');
+    }
   }
 }
 
@@ -1909,6 +1915,7 @@ function openOrderPickerForBill(billId) {
   document.getElementById('op-title').textContent = 'สั่งสินค้าเพิ่มเติม';
   document.getElementById('op-subtitle').textContent = `บิล #${bill.billNo} • ${bill.customerName}${bill.spot ? ` (${bill.spot})` : ''}`;
   document.getElementById('op-walkin-controls').classList.add('hidden');
+  document.getElementById('op-reopen-unpaid-btn')?.classList.add('hidden');
   document.getElementById('op-submit-btn').textContent = 'ไปหน้าชำระเงิน';
   prepareOrderPicker();
   openModal('modal-order-picker');
@@ -2357,6 +2364,9 @@ function submitWeighFish(mode = 'instant') {
           ? `เปิดบิล #${targetBill.billNo} ขึ้นมาใหม่ (ตั๋ว #${matched.ticket}) และเพิ่มปลา ${formatKg(fc.fishWeightKg)} กก. เรียบร้อย`
           : `เพิ่มปลา ${formatKg(fc.fishWeightKg)} กก. เข้าบิล #${targetBill.billNo} (ตั๋ว #${matched.ticket}) เรียบร้อย`
       );
+      if (mode === 'instant') {
+        openCheckoutModal(targetBill.id);
+      }
       return;
     }
   }
@@ -2496,7 +2506,7 @@ function submitWeighFish(mode = 'instant') {
   });
 }
 
-function submitOrderPicker() {
+function submitOrderPicker(actionMode = 'default') {
   if (orderPickerCart.length === 0) {
     showToast('กรุณาเลือกสินค้าอย่างน้อย 1 รายการ', 'error');
     return;
@@ -2614,11 +2624,15 @@ function submitOrderPicker() {
       setBillFilter('all');
       switchTab('bills');
       const totalQty = orderPickerCart.reduce((s, i) => s + (Number(i.qty) || 0), 0);
+      const leaveUnpaid = actionMode === 'reopen_unpaid' || walkinSaveMode === 'pending';
       showToast(
         reopened
-          ? `เปิดบิล #${targetBill.billNo} ขึ้นมาใหม่ (ตั๋ว #${matched.ticket}) และเพิ่มสินค้า ${totalQty} ชิ้นเรียบร้อย`
-          : `เพิ่มสินค้า ${totalQty} ชิ้นเข้าบิล #${targetBill.billNo} (ตั๋ว #${matched.ticket}) เรียบร้อย`
+          ? `เปิดบิล #${targetBill.billNo} ขึ้นมาใหม่ (ตั๋ว #${matched.ticket}) และเพิ่มสินค้า ${totalQty} ชิ้น${leaveUnpaid ? ' (ยังไม่ชำระ)' : ''}`
+          : `เพิ่มสินค้า ${totalQty} ชิ้นเข้าบิล #${targetBill.billNo} (ตั๋ว #${matched.ticket})${leaveUnpaid ? ' (ยังไม่ชำระ)' : ' เรียบร้อย'}`
       );
+      if (!leaveUnpaid) {
+        openCheckoutModal(targetBill.id);
+      }
       return;
     }
   }
