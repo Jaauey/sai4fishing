@@ -594,7 +594,7 @@ function getSyncedTodayTotals() {
     const localUnsyncedSales = unsyncedBills.reduce((s, b) => s + (Number(b.grandTotal) || 0), 0);
     const localUnsyncedCost = unsyncedBills.reduce((s, b) => s + calcBillOrderCost(b), 0);
     const localUnsyncedExpenses = expenses
-      .filter((e) => e.date === today && !e.synced && (!e.id || !sheetExpIds.has(String(e.id).trim())))
+      .filter((e) => e.date === today && (!e.id || !sheetExpIds.has(String(e.id).trim())))
       .reduce((s, e) => s + (Number(e.amount) || 0), 0);
     return {
       todaySales: round2((Number(sheetTodayKpi.totalSales) || 0) + localUnsyncedSales),
@@ -2947,7 +2947,7 @@ async function loadHistoryFromSheet() {
 }
 
 function clearHistoryFilters() {
-  document.getElementById('history-date-filter').value = getYesterdayDateStr();
+  document.getElementById('history-date-filter').value = getTodayDateStr();
   document.getElementById('history-payment-filter').value = 'all';
   document.getElementById('history-search-input').value = '';
   clearSheetHistoryView();
@@ -5010,6 +5010,7 @@ async function syncExpenseToSheet(expId) {
     saveState();
     renderHeaderAndKPIs();
     renderExpenses();
+    if (typeof loadTodayKpiFromSheet === 'function') loadTodayKpiFromSheet(false);
     showToast(json.duplicate ? 'รายการนี้ถูกซิงก์ไปแล้ว' : 'ซิงก์รายจ่าย & ภาพบิลเข้า Google Sheet แล้ว');
     return true;
   } catch (e) {
@@ -5085,7 +5086,7 @@ function renderExpenses() {
   if (catQ === 'all' && !searchQ && sheetTodayKpi && typeof sheetTodayKpi.allExpensesTotal === 'number') {
     const allSheetExpIds = new Set((sheetTodayKpi.allExpenseIds || []).map((id) => String(id || '').trim()).filter(Boolean));
     const localUnsyncedAll = all
-      .filter((e) => !e.synced && (!e.id || !allSheetExpIds.has(String(e.id).trim())))
+      .filter((e) => !e.id || !allSheetExpIds.has(String(e.id).trim()))
       .reduce((s, e) => s + (Number(e.amount) || 0), 0);
     totalDisplay = round2(sheetTodayKpi.allExpensesTotal + localUnsyncedAll);
   }
@@ -7607,13 +7608,8 @@ function deleteActivityLog(logId) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  const y = getYesterdayDateStr();
   const t = getTodayDateStr();
-  ['history-date-filter', 'stock-date-filter'].forEach((id) => {
-    const el = document.getElementById(id);
-    if (el && !el.value) el.value = y;
-  });
-  ['act-date-filter', 'cp-date', 'exp-date'].forEach((id) => {
+  ['history-date-filter', 'stock-date-filter', 'act-date-filter', 'cp-date', 'exp-date'].forEach((id) => {
     const el = document.getElementById(id);
     if (el && !el.value) el.value = t;
   });
