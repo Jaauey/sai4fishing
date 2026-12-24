@@ -3283,20 +3283,41 @@ function getClosePondPayload(dateStr) {
   });
   const activityDetails = (appState.activityLogs || [])
     .filter((l) => String(l.date || '') === dateStr)
-    .map((l) => ({
-      id: String(l.id || ''),
-      date: String(l.date || dateStr),
-      time: l.createdAt ? formatTimeTH(l.createdAt) : '',
-      type: l.type === 'cash' ? 'เงินรางวัล' : 'แจกสินค้า',
-      itemName: String(l.itemName || ''),
-      qty: Math.max(0, Number(l.qty) || 1),
-      unit: String(l.unit || (l.type === 'cash' ? 'บาท' : '')),
-      value: l.type === 'cash' ? round2(Number(l.cashAmount) || 0) : round2(Number(l.totalCost) || 0),
-      recipient: String(l.recipient || ''),
-      note: String(l.note || ''),
-      paymentMethod: l.type === 'cash' ? paymentMethodLabel(l.paymentMethod || 'cash') : '',
-      expenseId: String(l.expenseId || '')
-    }));
+    .map((l) => {
+      const itemsText = Array.isArray(l.items) && l.items.length > 0
+        ? l.items.map((it) => `${it.name} x${it.qty}${it.unit ? ' ' + it.unit : ''}`).join(', ')
+        : String(l.itemName || '');
+      const typeLabel = l.type === 'mixed' ? 'สินค้า+เงินรางวัล' : (l.type === 'cash' ? 'เงินรางวัล' : 'แจกสินค้า');
+      const prodCost = round2(Number(l.totalProductCost !== undefined ? l.totalProductCost : (l.type === 'product' ? l.totalCost : 0)) || 0);
+      const cashAmt = round2(Number(l.cashAmount) || 0);
+      const totalCostAll = round2(Number(l.totalCost !== undefined ? l.totalCost : (prodCost + cashAmt)) || (prodCost + cashAmt));
+      return {
+        id: String(l.id || ''),
+        actId: String(l.id || ''),
+        actBillNo: String(l.actBillNo || l.id || ''),
+        date: String(l.date || dateStr),
+        time: l.createdAt ? formatTimeTH(l.createdAt) : (l.time || ''),
+        ticketNumber: normalizeTicketNumber(l.ticketNumber),
+        claimRound: Number(l.claimRound) || 0,
+        eventName: String(l.eventName || ''),
+        linkedBillNo: String(l.linkedBillNo || ''),
+        type: typeLabel,
+        itemsText,
+        itemName: itemsText,
+        qty: Math.max(0, Number(l.qty) || 1),
+        unit: String(l.unit || (l.type === 'cash' ? 'บาท' : '')),
+        cashAmount: cashAmt,
+        totalCost: totalCostAll,
+        value: totalCostAll,
+        status: l.status === 'voided' ? 'voided' : 'active',
+        voidReason: String(l.voidReason || ''),
+        recipient: String(l.recipient || ''),
+        note: String(l.note || ''),
+        paymentMethod: cashAmt > 0 ? paymentMethodLabel(l.paymentMethod || 'cash') : '',
+        receiptImageUrl: String(l.receiptImageUrl || ''),
+        expenseId: String(l.expenseId || '')
+      };
+    });
   return {
     stockSnapshot: (appState.products || []).map((p) => {
       const opening = Math.max(0, Number(p.openingStock) || 0);
@@ -3655,62 +3676,114 @@ function appendDailyActivitySnapshot_(ss, dateVal, activityItems) {
   const dKey = normalizeDateKey_(dateVal || '');
   const items = Array.isArray(activityItems) ? activityItems : [];
   if (!dKey || items.length === 0) return false;
-  const actSheet = ss.getSheetByName('รายละเอียดการแจกรางวัล') || ss.insertSheet('รายละเอียดการแจกรางวัล');
+  const actSheet = ss.getSheetByName('ประวัติกิจกรรม') || ss.insertSheet('ประวัติกิจกรรม');
   const headers = [
-    'รหัสรายการ', 'วันที่', 'เวลา', 'ประเภท', 'รายการ',
-    'จำนวน', 'หน่วย', 'มูลค่า/ต้นทุน(บาท)', 'ช่องทางจ่าย',
-    'ผู้รับ/กิจกรรม/หมายเหตุ', 'รหัสรายจ่ายที่ผูก'
+    'รหัสบิลกิจกรรม', 'วันที่', 'เวลา', 'เลขบิล', 'เลขตั๋ว', 'รอบที่',
+    'กิจกรรม', 'บิลที่ผูก', 'ผู้รับ/ซุ้ม', 'ประเภท', 'รายการของแจก',
+    'เงินรางวัล', 'ต้นทุนรวม', 'สถานะ', 'หมายเหตุ', 'ลิงก์ใบเสร็จ', 'ตัวอย่างใบเสร็จ'
   ];
   const colCount = headers.length;
-  if (actSheet.getLastRow() === 0 || actSheet.getRange(1, 1).getValue() !== 'รหัสรายการ' || actSheet.getLastColumn() < colCount) {
+  if (actSheet.getLastRow() === 0 || actSheet.getRange(1, 1).getValue() !== 'รหัสบิลกิจกรรม' || actSheet.getLastColumn() < colCount) {
     actSheet.getRange(1, 1, 1, colCount).setValues([headers])
       .setBackground('#6d28d9').setFontColor('#ffffff').setFontWeight('bold')
       .setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
     actSheet.setRowHeight(1, 38);
     actSheet.setFrozenRows(1);
-    const widths = [145, 100, 75, 100, 190, 72, 75, 120, 95, 220, 145];
+    const widths = [165, 100, 75, 145, 78, 70, 150, 95, 140, 105, 220, 105, 105, 105, 180, 175, 110];
     widths.forEach(function(w, i) { actSheet.setColumnWidth(i + 1, w); });
   }
 
-  // Delete existing rows for this date so re-closing same day replaces cleanly without duplicates
+  // Keep existing receipt links by actId before replacing same-day rows
+  const existingReceiptById = {};
   if (actSheet.getLastRow() > 1) {
-    const existingDates = actSheet.getRange(2, 2, actSheet.getLastRow() - 1, 1).getValues();
-    for (let r = existingDates.length - 1; r >= 0; r--) {
-      if (normalizeDateKey_(existingDates[r][0]) === dKey) {
+    const existingAll = actSheet.getRange(2, 1, actSheet.getLastRow() - 1, colCount).getValues();
+    for (let r = existingAll.length - 1; r >= 0; r--) {
+      const exId = String(existingAll[r][0] || '').trim();
+      const exLink = String(existingAll[r][15] || '').trim();
+      if (exId && exLink) existingReceiptById[exId] = exLink;
+      if (normalizeDateKey_(existingAll[r][1]) === dKey) {
         actSheet.deleteRow(r + 2);
       }
     }
   }
 
   const startRow = actSheet.getLastRow() + 1;
-  const rows = items.map(function(it) {
-    const recNote = [String(it.recipient || '').trim(), String(it.note || '').trim()].filter(Boolean).join(' • ');
+  const rows = items.map(function(it, idx) {
+    const r = startRow + idx;
+    const actId = String(it.actId || it.id || '').trim();
+    const safeActFile = (actId || ('act_' + Date.now() + '_' + idx)).replace(/[^a-zA-Z0-9_-]/g, '');
+    const rawTicket = String(it.ticketNumber !== undefined && it.ticketNumber !== null ? it.ticketNumber : '').replace(/[^0-9]/g, '');
+    const ticketText = rawTicket !== '' ? ('00' + rawTicket).slice(-2) : '';
+    const rawStatus = String(it.status || 'active').trim().toLowerCase();
+    const statusText = rawStatus === 'voided' ? 'ยกเลิกแล้ว' : 'ใช้งานอยู่';
+    const noteParts = [];
+    if (String(it.note || '').trim()) noteParts.push(String(it.note || '').trim());
+    if (rawStatus === 'voided' && String(it.voidReason || '').trim()) noteParts.push('เหตุผลยกเลิก: ' + String(it.voidReason || '').trim());
+    const finalNote = noteParts.join(' • ');
+
+    let receiptLink = existingReceiptById[actId] || '';
+    const incomingUrl = String(it.receiptImageUrl || '').trim();
+    if (incomingUrl.indexOf('data:image/') === 0) {
+      try {
+        const uploaded = uploadBase64Image_(incomingUrl, 'image/jpeg', safeActFile + '.jpg', 'ใบเสร็จกิจกรรม_บ่อตกปลาสาย4');
+        if (uploaded && uploaded.imageUrl) receiptLink = uploaded.imageUrl;
+      } catch (upErr) {}
+    } else if (incomingUrl && (incomingUrl.indexOf('http://') === 0 || incomingUrl.indexOf('https://') === 0)) {
+      receiptLink = toDriveThumbnailUrl_(incomingUrl);
+    }
+    const receiptFormula = receiptLink ? ('=IMAGE(P' + r + ')') : '';
+    const itemsText = String(it.itemsText || it.itemName || '').trim();
+    const billNoText = String(it.actBillNo || it.billNo || actId).trim();
+    const linkedBillText = String(it.linkedBillNo || it.linkedBill || '').trim();
+    const recipientText = String(it.recipient || it.spot || '').trim();
+    const claimRound = Number(it.claimRound) || 0;
+    const cashAmt = Math.max(0, Number(it.cashAmount) || 0);
+    const totalCost = Math.max(0, Number(it.totalCost !== undefined ? it.totalCost : it.value) || 0);
+
     return [
-      safeCell_(it.id || ''),
+      safeCell_(actId),
       dKey,
-      safeCell_(it.time || ''),
-      safeCell_(it.type || ''),
-      safeCell_(it.itemName || ''),
-      Math.max(0, Number(it.qty) || 0),
-      safeCell_(it.unit || ''),
-      Math.max(0, Number(it.value) || 0),
-      safeCell_(it.paymentMethod || ''),
-      safeCell_(recNote),
-      safeCell_(it.expenseId || '')
+      safeCell_(String(it.time || '').trim()),
+      safeCell_(billNoText),
+      ticketText,
+      claimRound > 0 ? claimRound : '',
+      safeCell_(String(it.eventName || '').trim()),
+      safeCell_(linkedBillText),
+      safeCell_(recipientText),
+      safeCell_(String(it.type || '').trim()),
+      safeCell_(itemsText),
+      cashAmt,
+      totalCost,
+      statusText,
+      safeCell_(finalNote),
+      receiptLink,
+      receiptFormula
     ];
   });
 
-  actSheet.getRange(startRow, 2, rows.length, 1).setNumberFormat('@');
-  actSheet.getRange(startRow, 3, rows.length, 1).setNumberFormat('@');
+  actSheet.getRange(startRow, 2, rows.length, 2).setNumberFormat('@');
+  actSheet.getRange(startRow, 5, rows.length, 1).setNumberFormat('@');
   actSheet.getRange(startRow, 1, rows.length, colCount).setValues(rows);
 
-  actSheet.getRange(startRow, 1, rows.length, 4).setHorizontalAlignment('center');
-  actSheet.getRange(startRow, 5, rows.length, 1).setHorizontalAlignment('left');
-  actSheet.getRange(startRow, 6, rows.length, 2).setHorizontalAlignment('center');
-  actSheet.getRange(startRow, 8, rows.length, 1).setHorizontalAlignment('right').setNumberFormat('#,##0.00');
-  actSheet.getRange(startRow, 9, rows.length, 1).setHorizontalAlignment('center');
-  actSheet.getRange(startRow, 10, rows.length, 1).setHorizontalAlignment('left').setWrap(true);
-  actSheet.getRange(startRow, 11, rows.length, 1).setHorizontalAlignment('center');
+  actSheet.getRange(startRow, 1, rows.length, 6).setHorizontalAlignment('center');
+  actSheet.getRange(startRow, 7, rows.length, 1).setHorizontalAlignment('left').setWrap(true);
+  actSheet.getRange(startRow, 8, rows.length, 1).setHorizontalAlignment('center');
+  actSheet.getRange(startRow, 9, rows.length, 1).setHorizontalAlignment('left').setWrap(true);
+  actSheet.getRange(startRow, 10, rows.length, 1).setHorizontalAlignment('center');
+  actSheet.getRange(startRow, 11, rows.length, 1).setHorizontalAlignment('left').setWrap(true);
+  actSheet.getRange(startRow, 12, rows.length, 2).setHorizontalAlignment('right').setNumberFormat('#,##0.00');
+  actSheet.getRange(startRow, 14, rows.length, 1).setHorizontalAlignment('center').setFontWeight('bold');
+  actSheet.getRange(startRow, 15, rows.length, 1).setHorizontalAlignment('left').setWrap(true);
+  actSheet.getRange(startRow, 16, rows.length, 2).setHorizontalAlignment('center');
+  actSheet.getRange(startRow, 1, rows.length, colCount).setVerticalAlignment('middle')
+    .setBorder(true, true, true, true, true, true, '#cbd5e1', SpreadsheetApp.BorderStyle.SOLID);
+
+  for (let i = 0; i < rows.length; i++) {
+    const r = startRow + i;
+    const hasImg = Boolean(rows[i][15]);
+    actSheet.setRowHeight(r, hasImg ? 90 : 30);
+    actSheet.getRange(r, 1, 1, colCount).setBackground(i % 2 === 1 ? '#f8fafc' : '#ffffff');
+  }
   return true;
 }
 
@@ -3800,7 +3873,7 @@ function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
       price > 0 ? price : '',
       '=IF(N(K' + r + ')>0,N(L' + r + ')-N(K' + r + '),"")',
       '=IF(N(G' + r + ')>0,N(G' + r + ')*N(L' + r + '),0)',
-      '=IF(AND(N(G' + r + ')>0,N(K' + r + ')>0),N(G' + r + ')*N(K' + r + '),0)',
+      '=IF(AND((N(G' + r + ')+N(H' + r + '))>0,N(K' + r + ')>0),(N(G' + r + ')+N(H' + r + '))*N(K' + r + '),0)',
       '=N(N' + r + ')-N(O' + r + ')'
     ];
   });
@@ -3969,7 +4042,7 @@ function formatSheetAsTable_(sheet, headers, opts) {
   const options = opts || {};
   if (sheet.getLastRow() === 0) {
     sheet.appendRow(headers);
-  } else {
+  } else if (!options.preserveHeaderWhenExists || sheet.getLastColumn() < numCols) {
     sheet.getRange(1, 1, 1, numCols).setValues([headers]);
   }
   const headerRange = sheet.getRange(1, 1, 1, numCols);
@@ -4420,8 +4493,8 @@ function doPost(e) {
             price: price,
             unitProfit: upRaw === '' ? (cost > 0 ? price - cost : null) : upRaw,
             salesVal: svRaw === '' ? (sold * price) : svRaw,
-            costVal: cvRaw === '' ? (cost > 0 ? sold * cost : 0) : cvRaw,
-            profitVal: pvRaw === '' ? (cost > 0 ? (sold * price) - (sold * cost) : null) : pvRaw
+            costVal: cvRaw === '' ? (cost > 0 ? (sold + gift) * cost : 0) : cvRaw,
+            profitVal: pvRaw === '' ? (cost > 0 ? (sold * price) - ((sold + gift) * cost) : null) : pvRaw
           });
         });
         const dates = Object.keys(dateSet).sort().reverse();
@@ -4603,7 +4676,7 @@ function doPost(e) {
         expSheet.appendRow(expRow);
         expSheet.getRange(nextRow, 2).setNumberFormat('@');
         if (expHasTime) expSheet.getRange(nextRow, 3).setNumberFormat('@');
-        formatSheetAsTable_(expSheet, expHeaders, { headerBg: '#9f1239', currencyCols: [5 + expOff], imageCol: 9 + expOff, imageRowHeight: 90 });
+        formatSheetAsTable_(expSheet, expHeaders, { headerBg: '#9f1239', currencyCols: [5 + expOff], imageCol: 9 + expOff, imageRowHeight: 90, preserveHeaderWhenExists: true });
         if (exp.date) recalcDailySummary_(ss, exp.date);
         SpreadsheetApp.flush();
         return ContentService.createTextOutput(JSON.stringify({ ok: true, fileUrl: thumbUrl, imageUrl: thumbUrl })).setMimeType(ContentService.MimeType.JSON);
@@ -6049,7 +6122,7 @@ function renderStockTable() {
         const price = Number(it.price) || 0;
         const unitProfit = cost > 0 ? round2(price - cost) : null;
         const salesVal = it.salesVal !== undefined && it.salesVal !== '' ? round2(Number(it.salesVal) || 0) : round2(sold * price);
-        const costVal = it.costVal !== undefined && it.costVal !== '' ? round2(Number(it.costVal) || 0) : (cost > 0 ? round2(sold * cost) : 0);
+        const costVal = cost > 0 ? round2((sold + gift) * cost) : (it.costVal !== undefined && it.costVal !== '' ? round2(Number(it.costVal) || 0) : 0);
         const profitVal = cost > 0 ? round2(salesVal - costVal) : null;
 
         sumOpening += opening;
@@ -6074,8 +6147,8 @@ function renderStockTable() {
             <td class="px-2 py-1.5 border-r border-slate-200 text-right tabular-nums">${price > 0 ? formatCurrency(price) : ''}</td>
             <td class="px-2 py-1.5 border-r border-slate-200 text-right tabular-nums ${unitProfit !== null ? 'text-emerald-700 font-semibold' : 'text-slate-400'}">${unitProfit !== null ? formatCurrency(unitProfit) : ''}</td>
             <td class="px-2 py-1.5 border-r border-slate-200 text-right tabular-nums font-semibold">${sold > 0 ? formatCurrency(salesVal) : ''}</td>
-            <td class="px-2 py-1.5 border-r border-slate-200 text-right tabular-nums">${(sold > 0 && cost > 0) ? formatCurrency(costVal) : ''}</td>
-            <td class="px-2 py-1.5 text-right tabular-nums font-bold text-emerald-700">${(sold > 0 && profitVal !== null) ? formatCurrency(profitVal) : ''}</td>
+            <td class="px-2 py-1.5 border-r border-slate-200 text-right tabular-nums">${((sold + gift) > 0 && cost > 0) ? formatCurrency(costVal) : ''}</td>
+            <td class="px-2 py-1.5 text-right tabular-nums font-bold ${(profitVal !== null && profitVal < 0) ? 'text-rose-700' : 'text-emerald-700'}">${((sold + gift) > 0 && profitVal !== null) ? formatCurrency(profitVal) : ''}</td>
           </tr>
         `;
       }).join('');
@@ -6095,7 +6168,7 @@ function renderStockTable() {
       const price = Number(p.price) || 0;
       const unitProfit = cost > 0 ? round2(price - cost) : null;
       const salesVal = round2(sold * price);
-      const costVal = cost > 0 ? round2(sold * cost) : 0;
+      const costVal = cost > 0 ? round2((sold + gift) * cost) : 0;
       const profitVal = cost > 0 ? round2(salesVal - costVal) : null;
 
       sumOpening += opening;
@@ -6128,8 +6201,8 @@ function renderStockTable() {
           </td>
           <td class="px-2 py-1.5 border-r border-slate-200 text-right tabular-nums ${unitProfit !== null ? 'text-emerald-700 font-semibold' : 'text-slate-400'}">${unitProfit !== null ? formatCurrency(unitProfit) : ''}</td>
           <td class="px-2 py-1.5 border-r border-slate-200 text-right tabular-nums font-semibold">${sold > 0 ? formatCurrency(salesVal) : ''}</td>
-          <td class="px-2 py-1.5 border-r border-slate-200 text-right tabular-nums">${(sold > 0 && cost > 0) ? formatCurrency(costVal) : ''}</td>
-          <td class="px-2 py-1.5 text-right tabular-nums font-bold text-emerald-700">${(sold > 0 && profitVal !== null) ? formatCurrency(profitVal) : ''}</td>
+          <td class="px-2 py-1.5 border-r border-slate-200 text-right tabular-nums">${((sold + gift) > 0 && cost > 0) ? formatCurrency(costVal) : ''}</td>
+          <td class="px-2 py-1.5 text-right tabular-nums font-bold ${(profitVal !== null && profitVal < 0) ? 'text-rose-700' : 'text-emerald-700'}">${((sold + gift) > 0 && profitVal !== null) ? formatCurrency(profitVal) : ''}</td>
         </tr>
       `;
     }).join('');
@@ -6147,7 +6220,7 @@ function renderStockTable() {
       <td colspan="3" class="px-2 py-2 border-r border-slate-200"></td>
       <td class="px-2 py-2 border-r border-slate-200 text-right tabular-nums">${formatCurrency(round2(sumSalesVal))}</td>
       <td class="px-2 py-2 border-r border-slate-200 text-right tabular-nums">${formatCurrency(round2(sumCostVal))}</td>
-      <td class="px-2 py-2 text-right tabular-nums text-emerald-700">${formatCurrency(round2(sumProfitVal))}</td>
+      <td class="px-2 py-2 text-right tabular-nums ${sumProfitVal < 0 ? 'text-rose-700' : 'text-emerald-700'}">${formatCurrency(round2(sumProfitVal))}</td>
     </tr>
   `;
 }
@@ -6548,21 +6621,62 @@ window.addEventListener('DOMContentLoaded', initApp);
 let editingCashPrizeId = null;
 let giveAwardContext = { type: 'product', productId: null, prizeId: null };
 
+let activityBillCart = [];
+let activeActivityReceiptId = null;
+
 function ensureActivityState() {
   if (!Array.isArray(appState.cashPrizes)) appState.cashPrizes = [];
   if (!Array.isArray(appState.activityLogs)) appState.activityLogs = [];
 }
 
+function normalizeTicketNumber(raw) {
+  const digits = String(raw !== undefined && raw !== null ? raw : '').replace(/[^0-9]/g, '');
+  if (!digits) return '';
+  return ('00' + digits.slice(-2)).slice(-2);
+}
+
+function getTicketClaimCount(dateStr, ticketNo) {
+  const t = normalizeTicketNumber(ticketNo);
+  if (!t) return 0;
+  return (appState.activityLogs || []).filter((l) =>
+    l.status !== 'voided' &&
+    String(l.date || '') === String(dateStr || '') &&
+    normalizeTicketNumber(l.ticketNumber) === t
+  ).length;
+}
+
+function generateNextActivityBillId(dateStr) {
+  const dCompact = String(dateStr || getTodayDateStr()).replace(/-/g, '');
+  const prefix = `ACT-${dCompact}-`;
+  let maxSeq = 0;
+  (appState.activityLogs || []).forEach((l) => {
+    const id = String(l.id || '');
+    if (id.startsWith(prefix)) {
+      const n = parseInt(id.slice(prefix.length), 10);
+      if (!isNaN(n) && n > maxSeq) maxSeq = n;
+    }
+  });
+  return prefix + String(maxSeq + 1).padStart(3, '0');
+}
+
 function renderActivities() {
   ensureActivityState();
   const today = getTodayDateStr();
-  const todayLogs = (appState.activityLogs || []).filter((l) => l.date === today);
-  const prodQty = todayLogs.filter((l) => l.type === 'product').reduce((s, l) => s + (Number(l.qty) || 0), 0);
-  const prodCost = round2(todayLogs.filter((l) => l.type === 'product').reduce((s, l) => s + (Number(l.totalCost) || 0), 0));
-  const cashSum = round2(todayLogs.filter((l) => l.type === 'cash').reduce((s, l) => s + (Number(l.cashAmount) || 0), 0));
+  const todayActive = (appState.activityLogs || []).filter((l) => l.date === today && l.status !== 'voided');
+  const prodQty = todayActive.reduce((s, l) => {
+    if (Array.isArray(l.items) && l.items.length > 0) {
+      return s + l.items.reduce((a, it) => a + (Number(it.qty) || 0), 0);
+    }
+    return s + (l.type === 'product' ? (Number(l.qty) || 0) : 0);
+  }, 0);
+  const prodCost = round2(todayActive.reduce((s, l) => {
+    if (l.totalProductCost !== undefined) return s + (Number(l.totalProductCost) || 0);
+    return s + (l.type === 'product' ? (Number(l.totalCost) || 0) : 0);
+  }, 0));
+  const cashSum = round2(todayActive.reduce((s, l) => s + (Number(l.cashAmount) || 0), 0));
 
   const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
-  setTxt('act-kpi-count', String(todayLogs.length));
+  setTxt('act-kpi-count', String(todayActive.length));
   setTxt('act-kpi-product-qty', `${prodQty} ชิ้น`);
   setTxt('act-kpi-product-cost', formatCurrency(prodCost));
   setTxt('act-kpi-cash-total', formatCurrency(cashSum));
@@ -6595,7 +6709,7 @@ function renderActivityCatalog() {
         const remain = getProductRemainingStock(p);
         const out = remain <= 0;
         return `
-          <button type="button" ${out ? 'disabled' : `onclick="openGiveProductAwardModal('${p.id}')"`} class="text-left rounded-xl border p-3 transition ${out ? 'bg-slate-50 border-slate-200 opacity-60 cursor-not-allowed' : 'bg-white border-slate-200 hover:border-fuchsia-400 hover:bg-fuchsia-50/40 cursor-pointer'}">
+          <button type="button" ${out ? 'disabled' : `onclick="openActivityBillModal({ productId: '${p.id}' })"`} class="text-left rounded-xl border p-3 transition ${out ? 'bg-slate-50 border-slate-200 opacity-60 cursor-not-allowed' : 'bg-white border-slate-200 hover:border-fuchsia-400 hover:bg-fuchsia-50/40 cursor-pointer'}">
             <p class="text-xs font-extrabold text-slate-900 truncate">${escapeHtml(p.name)}</p>
             <p class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(p.category || 'อื่นๆ')}</p>
             <p class="text-[11px] font-bold mt-1.5 ${out ? 'text-rose-600' : 'text-fuchsia-700'}">${out ? 'สินค้าหมด' : `คงเหลือ ${remain} ${escapeHtml(p.unit || '')}`}</p>
@@ -6613,7 +6727,7 @@ function renderActivityCashPrizes() {
     ? '<div class="rounded-xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-400">ยังไม่มีรายการเงินรางวัล<br/>กดปุ่ม "+ เพิ่มเงินรางวัล" ด้านบนเพื่อสร้างไว้กดเลือกแจกได้เร็ว</div>'
     : list.map((cz) => `
         <div class="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50/40 p-2.5">
-          <button type="button" onclick="openGiveCashAwardModal('${cz.id}')" class="flex-1 min-w-0 text-left cursor-pointer">
+          <button type="button" onclick="openActivityBillModal({ prizeId: '${cz.id}' })" class="flex-1 min-w-0 text-left cursor-pointer">
             <p class="text-xs font-extrabold text-slate-900 truncate">💵 ${escapeHtml(cz.name)}</p>
             <p class="text-sm font-extrabold text-rose-700 tabular-nums mt-0.5">${formatCurrency(cz.amount)}</p>
             ${cz.note ? `<p class="text-[10px] text-slate-500 truncate">${escapeHtml(cz.note)}</p>` : ''}
@@ -6626,12 +6740,357 @@ function renderActivityCashPrizes() {
       `).join('');
 }
 
+function openActivityBillModal(preset = {}) {
+  ensureActivityState();
+  activityBillCart = [];
+  const tInput = document.getElementById('ab-ticket-no');
+  const eInput = document.getElementById('ab-event-name');
+  const rInput = document.getElementById('ab-recipient');
+  const nInput = document.getElementById('ab-note');
+  const cInput = document.getElementById('ab-cash-amount');
+  const pmInput = document.getElementById('ab-payment-method');
+  const searchInput = document.getElementById('ab-prod-search');
+  if (tInput) tInput.value = '';
+  if (eInput) eInput.value = '';
+  if (rInput) rInput.value = '';
+  if (nInput) nInput.value = '';
+  if (cInput) cInput.value = '0';
+  if (pmInput) pmInput.value = 'cash';
+  if (searchInput) searchInput.value = '';
+
+  // Populate optional linked customer bills (open + today's paid)
+  const billSel = document.getElementById('ab-linked-bill');
+  if (billSel) {
+    const today = getTodayDateStr();
+    const candidates = (appState.bills || []).filter((b) =>
+      b.status === 'open' || String(b.date || '') === today
+    ).slice(0, 80);
+    billSel.innerHTML = ['<option value="">— ไม่ผูกบิล —</option>']
+      .concat(candidates.map((b) => {
+        const lbl = `#${b.billNo || ''} — ${b.customerName || 'ลูกค้าทั่วไป'}${b.spot ? ' (' + b.spot + ')' : ''}${b.status === 'open' ? ' [เปิดอยู่]' : ''}`;
+        return `<option value="${escapeHtml(b.id)}">${escapeHtml(lbl)}</option>`;
+      })).join('');
+    billSel.value = '';
+  }
+
+  // Render cash prize preset chips
+  const presetWrap = document.getElementById('ab-cash-presets');
+  if (presetWrap) {
+    presetWrap.innerHTML = (appState.cashPrizes || []).map((cz) => `
+      <button type="button" onclick="applyCashPrizeToActivityBill('${cz.id}')" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[11px] font-bold text-rose-700 cursor-pointer">${escapeHtml(cz.name)} (${formatCurrency(cz.amount)})</button>
+    `).join('');
+  }
+
+  if (preset && preset.productId) {
+    addProductToActivityCart(preset.productId);
+  }
+  if (preset && preset.prizeId) {
+    applyCashPrizeToActivityBill(preset.prizeId);
+  }
+
+  onActivityTicketInput();
+  renderActivityBillCatalog();
+  renderActivityBillCart();
+  renderActivityBillSummary();
+  openModal('modal-activity-bill');
+}
+
+function applyCashPrizeToActivityBill(prizeId) {
+  const cz = (appState.cashPrizes || []).find((x) => x.id === prizeId);
+  if (!cz) return;
+  const cInput = document.getElementById('ab-cash-amount');
+  const eInput = document.getElementById('ab-event-name');
+  const nInput = document.getElementById('ab-note');
+  if (cInput) cInput.value = String(Number(cz.amount) || 0);
+  if (eInput && !eInput.value.trim()) eInput.value = cz.name || '';
+  if (nInput && !nInput.value.trim() && cz.note) nInput.value = cz.note;
+  renderActivityBillSummary();
+}
+
+function onActivityLinkedBillChange() {
+  const billId = document.getElementById('ab-linked-bill')?.value || '';
+  if (!billId) return;
+  const b = (appState.bills || []).find((x) => x.id === billId);
+  if (!b) return;
+  const rInput = document.getElementById('ab-recipient');
+  if (rInput) {
+    const parts = [b.customerName || '', b.spot ? `ซุ้ม ${b.spot}` : ''].filter(Boolean);
+    rInput.value = parts.join(' • ');
+  }
+}
+
+function onActivityTicketInput() {
+  const tRaw = document.getElementById('ab-ticket-no')?.value || '';
+  const cleaned = tRaw.replace(/[^0-9]/g, '').slice(0, 2);
+  const badge = document.getElementById('ab-ticket-repeat-badge');
+  if (!badge) return;
+  if (!cleaned) {
+    badge.classList.add('hidden');
+    return;
+  }
+  const padded = normalizeTicketNumber(cleaned);
+  const prevCount = getTicketClaimCount(getTodayDateStr(), padded);
+  badge.classList.remove('hidden');
+  if (prevCount > 0) {
+    badge.textContent = `ตั๋ว #${padded} • รับซ้ำครั้งที่ ${prevCount + 1} (วันนี้)`;
+    badge.className = 'mt-1.5 px-2.5 py-1 rounded-lg bg-amber-100 border border-amber-300 text-[11px] font-bold text-amber-900 text-center';
+  } else {
+    badge.textContent = `ตั๋ว #${padded} • ครั้งที่ 1 (วันนี้)`;
+    badge.className = 'mt-1.5 px-2.5 py-1 rounded-lg bg-fuchsia-100 border border-fuchsia-200 text-[11px] font-bold text-fuchsia-800 text-center';
+  }
+}
+
+function normalizeActivityTicketInput() {
+  const el = document.getElementById('ab-ticket-no');
+  if (!el) return;
+  const norm = normalizeTicketNumber(el.value);
+  el.value = norm;
+  onActivityTicketInput();
+}
+
+function renderActivityBillCatalog() {
+  const grid = document.getElementById('ab-products-grid');
+  if (!grid) return;
+  const catSel = document.getElementById('ab-prod-cat');
+  if (catSel) {
+    const prev = catSel.value || 'all';
+    const cats = appState.categories || [];
+    catSel.innerHTML = ['<option value="all">ทุกหมวดหมู่</option>']
+      .concat(cats.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)).join('');
+    catSel.value = (prev === 'all' || cats.includes(prev)) ? prev : 'all';
+  }
+  const activeCat = catSel ? catSel.value : 'all';
+  const q = (document.getElementById('ab-prod-search')?.value || '').trim().toLowerCase();
+  const list = (appState.products || [])
+    .filter((p) => (activeCat === 'all' || p.category === activeCat) && (!q || String(p.name || '').toLowerCase().includes(q)))
+    .sort((a, b) => (getProductRemainingStock(b) > 0 ? 1 : 0) - (getProductRemainingStock(a) > 0 ? 1 : 0));
+
+  grid.innerHTML = list.length === 0
+    ? '<p class="col-span-full text-center text-xs text-slate-400 py-4">ไม่พบสินค้า</p>'
+    : list.map((p) => {
+        const remain = getProductRemainingStock(p);
+        const inCart = activityBillCart.find((c) => c.productId === p.id)?.qty || 0;
+        const left = remain - inCart;
+        const out = left <= 0;
+        return `
+          <button type="button" ${out ? 'disabled' : `onclick="addProductToActivityCart('${p.id}')"`} class="text-left rounded-xl border p-2.5 transition ${out ? 'bg-slate-50 border-slate-200 opacity-55 cursor-not-allowed' : 'bg-white border-slate-200 hover:border-fuchsia-400 hover:bg-fuchsia-50/40 cursor-pointer'}">
+            <p class="text-xs font-extrabold text-slate-900 truncate">${escapeHtml(p.name)}</p>
+            <p class="text-[10px] text-slate-500 mt-0.5">ทุน ${formatCurrency(Number(p.cost) || 0)}/${escapeHtml(p.unit || 'ชิ้น')}</p>
+            <p class="text-[11px] font-bold mt-1 ${out ? 'text-rose-600' : 'text-fuchsia-700'}">${out ? 'หมด' : `เหลือ ${left}`}${inCart > 0 ? ` (เลือก ${inCart})` : ''}</p>
+          </button>
+        `;
+      }).join('');
+}
+
+function addProductToActivityCart(productId) {
+  const p = (appState.products || []).find((x) => x.id === productId);
+  if (!p) return;
+  const remain = getProductRemainingStock(p);
+  const existing = activityBillCart.find((c) => c.productId === productId);
+  const nextQty = (existing ? existing.qty : 0) + 1;
+  if (nextQty > remain) {
+    showToast(`สต๊อก "${p.name}" คงเหลือ ${remain} ${p.unit || ''}`, 'error');
+    return;
+  }
+  if (existing) {
+    existing.qty = nextQty;
+  } else {
+    activityBillCart.push({
+      productId: p.id,
+      name: p.name,
+      unit: p.unit || '',
+      unitCost: Math.max(0, Number(p.cost) || 0),
+      qty: 1
+    });
+  }
+  renderActivityBillCatalog();
+  renderActivityBillCart();
+  renderActivityBillSummary();
+}
+
+function changeActivityCartQty(productId, delta) {
+  const idx = activityBillCart.findIndex((c) => c.productId === productId);
+  if (idx === -1) return;
+  const p = (appState.products || []).find((x) => x.id === productId);
+  const remain = p ? getProductRemainingStock(p) : 0;
+  const nextQty = activityBillCart[idx].qty + delta;
+  if (nextQty <= 0) {
+    activityBillCart.splice(idx, 1);
+  } else if (nextQty > remain) {
+    showToast(`สต๊อกไม่พอ (คงเหลือ ${remain})`, 'error');
+    return;
+  } else {
+    activityBillCart[idx].qty = nextQty;
+  }
+  renderActivityBillCatalog();
+  renderActivityBillCart();
+  renderActivityBillSummary();
+}
+
+function clearActivityBillCart() {
+  activityBillCart = [];
+  renderActivityBillCatalog();
+  renderActivityBillCart();
+  renderActivityBillSummary();
+}
+
+function renderActivityBillCart() {
+  const wrap = document.getElementById('ab-cart-list');
+  if (!wrap) return;
+  wrap.innerHTML = activityBillCart.length === 0
+    ? '<div class="rounded-xl border border-dashed border-slate-300 bg-white p-5 text-center text-xs text-slate-400">ยังไม่ได้เลือกสินค้าแจก<br/>(กดเลือกจากรายการทางซ้าย หรือกรอกเงินรางวัลอย่างเดียวก็ได้)</div>'
+    : activityBillCart.map((c) => `
+        <div class="flex items-center justify-between gap-2 bg-white rounded-xl border border-slate-200 p-2">
+          <div class="min-w-0 flex-1">
+            <p class="text-xs font-extrabold text-slate-900 truncate">${escapeHtml(c.name)}</p>
+            <p class="text-[10px] text-amber-700 font-semibold">ทุน ${formatCurrency(c.unitCost * c.qty)}</p>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button type="button" onclick="changeActivityCartQty('${c.productId}', -1)" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-sm font-extrabold cursor-pointer">−</button>
+            <span class="w-7 text-center text-xs font-extrabold tabular-nums">${c.qty}</span>
+            <button type="button" onclick="changeActivityCartQty('${c.productId}', 1)" class="w-7 h-7 rounded-lg bg-fuchsia-100 hover:bg-fuchsia-200 text-fuchsia-800 text-sm font-extrabold cursor-pointer">+</button>
+          </div>
+        </div>
+      `).join('');
+}
+
+function renderActivityBillSummary() {
+  const totalQty = activityBillCart.reduce((s, c) => s + (Number(c.qty) || 0), 0);
+  const prodCost = round2(activityBillCart.reduce((s, c) => s + (Number(c.qty) || 0) * (Number(c.unitCost) || 0), 0));
+  const cashAmt = Math.max(0, round2(Number(document.getElementById('ab-cash-amount')?.value) || 0));
+  const totalCost = round2(prodCost + cashAmt);
+  const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  setTxt('ab-sum-qty', `${totalQty} ชิ้น`);
+  setTxt('ab-sum-prod-cost', formatCurrency(prodCost));
+  setTxt('ab-sum-cash', formatCurrency(cashAmt));
+  setTxt('ab-sum-total-cost', formatCurrency(totalCost));
+}
+
+function submitActivityBill() {
+  ensureActivityState();
+  const today = getTodayDateStr();
+  const nowIso = new Date().toISOString();
+  const ticketNo = normalizeTicketNumber(document.getElementById('ab-ticket-no')?.value || '');
+  const eventName = (document.getElementById('ab-event-name')?.value || '').trim();
+  const linkedBillId = document.getElementById('ab-linked-bill')?.value || '';
+  const linkedBill = linkedBillId ? (appState.bills || []).find((b) => b.id === linkedBillId) : null;
+  const linkedBillNo = linkedBill ? String(linkedBill.billNo || '') : '';
+  const recipient = (document.getElementById('ab-recipient')?.value || '').trim();
+  const note = (document.getElementById('ab-note')?.value || '').trim();
+  const cashAmount = Math.max(0, round2(Number(document.getElementById('ab-cash-amount')?.value) || 0));
+  const paymentMethod = document.getElementById('ab-payment-method')?.value || 'cash';
+
+  if (activityBillCart.length === 0 && cashAmount <= 0) {
+    showToast('กรุณาเลือกสินค้าแจกอย่างน้อย 1 รายการ หรือระบุเงินรางวัล', 'error');
+    return;
+  }
+
+  // Validate stock for all items before committing
+  for (const c of activityBillCart) {
+    const p = (appState.products || []).find((x) => x.id === c.productId);
+    if (!p || c.qty > getProductRemainingStock(p)) {
+      showToast(`สต๊อก "${c.name}" ไม่เพียงพอ`, 'error');
+      return;
+    }
+  }
+
+  // Deduct giftQty
+  const itemsSnapshot = activityBillCart.map((c) => {
+    const p = (appState.products || []).find((x) => x.id === c.productId);
+    if (p) p.giftQty = (Number(p.giftQty) || 0) + c.qty;
+    return {
+      productId: c.productId,
+      name: c.name,
+      unit: c.unit || '',
+      qty: c.qty,
+      unitCost: round2(c.unitCost),
+      totalCost: round2(c.unitCost * c.qty)
+    };
+  });
+
+  const actId = generateNextActivityBillId(today);
+  const claimRound = ticketNo ? (getTicketClaimCount(today, ticketNo) + 1) : 1;
+  const totalProductCost = round2(itemsSnapshot.reduce((s, it) => s + it.totalCost, 0));
+  const totalCost = round2(totalProductCost + cashAmount);
+  const totalQty = itemsSnapshot.reduce((s, it) => s + it.qty, 0);
+  const billType = (itemsSnapshot.length > 0 && cashAmount > 0) ? 'mixed' : (cashAmount > 0 ? 'cash' : 'product');
+  const itemSummaryText = itemsSnapshot.length > 0
+    ? itemsSnapshot.map((it) => `${it.name} x${it.qty}`).join(', ') + (cashAmount > 0 ? ` + เงินรางวัล ${formatCurrency(cashAmount)}` : '')
+    : (eventName || 'เงินรางวัลกิจกรรม');
+
+  let expenseId = '';
+  if (cashAmount > 0) {
+    expenseId = 'exp-' + Date.now();
+    const exp = {
+      id: expenseId,
+      date: today,
+      category: 'รางวัล/กิจกรรม/แจกฟรี',
+      title: `รางวัล: ${eventName || actId}${ticketNo ? ' (ตั๋ว #' + ticketNo + ')' : ''}${recipient ? ' - ' + recipient : ''}`,
+      amount: cashAmount,
+      paymentMethod,
+      note: note || `อัตโนมัติจากบิลกิจกรรม ${actId}`,
+      synced: false
+    };
+    appState.expenses = appState.expenses || [];
+    appState.expenses.unshift(exp);
+    if (appState.settings?.webhookUrl && typeof syncExpenseToSheet === 'function') {
+      syncExpenseToSheet(expenseId);
+    }
+  }
+
+  const record = {
+    id: actId,
+    actBillNo: actId,
+    date: today,
+    createdAt: nowIso,
+    type: billType,
+    ticketNumber: ticketNo,
+    claimRound,
+    eventName,
+    linkedBillId,
+    linkedBillNo,
+    recipient,
+    note,
+    items: itemsSnapshot,
+    itemName: itemSummaryText,
+    qty: totalQty || 1,
+    unit: totalQty > 0 ? 'ชิ้น' : 'บาท',
+    totalProductCost,
+    cashAmount,
+    totalCost,
+    paymentMethod,
+    expenseId,
+    status: 'active',
+    voidReason: '',
+    receiptImageUrl: ''
+  };
+
+  // Generate silent receipt image cache for Drive upload on Close Pond
+  try {
+    record.receiptImageUrl = renderActivityReceiptCanvasDataUrl(record);
+  } catch (err) {}
+
+  appState.activityLogs.unshift(record);
+  saveState();
+  closeModal('modal-activity-bill');
+  renderHeaderAndKPIs();
+  renderExpenses();
+  if (typeof renderStockTable === 'function') renderStockTable();
+  renderActivities();
+  showToast(`ออกบิลกิจกรรม ${actId} เรียบร้อย${ticketNo ? ` (ตั๋ว #${ticketNo} ครั้งที่ ${claimRound})` : ''}`);
+  openActivityReceipt(actId);
+}
+
 function clearActivityFilters() {
   const d = document.getElementById('act-date-filter');
+  const tk = document.getElementById('act-ticket-filter');
   const t = document.getElementById('act-type-filter');
+  const st = document.getElementById('act-status-filter');
   const s = document.getElementById('act-search-input');
   if (d) d.value = '';
+  if (tk) tk.value = '';
   if (t) t.value = 'all';
+  if (st) st.value = 'all';
   if (s) s.value = '';
   renderActivityHistory();
 }
@@ -6641,40 +7100,284 @@ function renderActivityHistory() {
   const wrap = document.getElementById('act-history-list');
   if (!wrap) return;
   const dateQ = document.getElementById('act-date-filter')?.value || '';
+  const ticketQ = normalizeTicketNumber(document.getElementById('act-ticket-filter')?.value || '');
   const typeQ = document.getElementById('act-type-filter')?.value || 'all';
+  const statusQ = document.getElementById('act-status-filter')?.value || 'all';
   const q = (document.getElementById('act-search-input')?.value || '').trim().toLowerCase();
 
   const list = (appState.activityLogs || []).filter((l) => {
+    const st = l.status === 'voided' ? 'voided' : 'active';
     if (dateQ && l.date !== dateQ) return false;
+    if (ticketQ && normalizeTicketNumber(l.ticketNumber) !== ticketQ) return false;
     if (typeQ !== 'all' && l.type !== typeQ) return false;
-    if (q && !`${l.itemName || ''} ${l.recipient || ''} ${l.note || ''}`.toLowerCase().includes(q)) return false;
+    if (statusQ !== 'all' && st !== statusQ) return false;
+    if (q && !`${l.id || ''} ${l.eventName || ''} ${l.itemName || ''} ${l.recipient || ''} ${l.linkedBillNo || ''} ${l.note || ''} ${l.ticketNumber || ''}`.toLowerCase().includes(q)) return false;
     return true;
   });
 
   wrap.innerHTML = list.length === 0
     ? '<div class="rounded-2xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-400">ยังไม่มีประวัติการแจกรางวัลตามตัวกรองนี้</div>'
     : list.map((l) => {
+        const isVoided = l.status === 'voided';
+        const isMixed = l.type === 'mixed';
         const isCash = l.type === 'cash';
+        const badgeCls = isVoided
+          ? 'bg-slate-200 text-slate-600'
+          : (isMixed ? 'bg-amber-100 text-amber-800' : (isCash ? 'bg-rose-100 text-rose-700' : 'bg-fuchsia-100 text-fuchsia-700'));
+        const badgeText = isVoided ? 'ยกเลิกแล้ว' : (isMixed ? '🎁+💵 สินค้า+เงิน' : (isCash ? '💵 เงินรางวัล' : '🎁 สินค้าแจก'));
+        const tNo = normalizeTicketNumber(l.ticketNumber);
+        const totalCost = round2(Number(l.totalCost !== undefined ? l.totalCost : ((Number(l.totalProductCost) || 0) + (Number(l.cashAmount) || 0))) || 0);
         return `
-          <div class="rounded-2xl border border-slate-200 bg-white p-3.5 flex flex-wrap items-center justify-between gap-2">
-            <div class="min-w-0">
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold ${isCash ? 'bg-rose-100 text-rose-700' : 'bg-fuchsia-100 text-fuchsia-700'}">${isCash ? '💵 เงินรางวัล' : '🎁 สินค้าแจก'}</span>
-                <span class="text-[11px] text-slate-400">${escapeHtml(l.date || '')}${l.createdAt ? ` • ${formatTimeTH(l.createdAt)} น.` : ''}${isCash ? ` • ${paymentMethodLabel(l.paymentMethod)}` : ''}</span>
+          <div class="rounded-2xl border ${isVoided ? 'border-slate-200 bg-slate-50 opacity-70' : 'border-slate-200 bg-white'} p-3.5 flex flex-wrap items-center justify-between gap-2">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold ${badgeCls}">${badgeText}</span>
+                ${l.id ? `<span class="text-[11px] font-bold text-slate-700 tabular-nums">${escapeHtml(l.id)}</span>` : ''}
+                ${tNo ? `<span class="px-2 py-0.5 rounded-md bg-fuchsia-50 border border-fuchsia-200 text-[10px] font-extrabold text-fuchsia-800">ตั๋ว #${tNo}${l.claimRound ? ` • ครั้งที่ ${l.claimRound}` : ''}</span>` : ''}
+                <span class="text-[11px] text-slate-400">${escapeHtml(l.date || '')}${l.createdAt ? ` • ${formatTimeTH(l.createdAt)} น.` : ''}</span>
               </div>
-              <p class="text-sm font-bold text-slate-900 mt-1">${escapeHtml(l.itemName)}${!isCash ? ` x${l.qty}${l.unit ? ' ' + escapeHtml(l.unit) : ''}` : ''}</p>
-              <p class="text-[11px] text-slate-500 mt-0.5">${l.recipient ? `ผู้รับ: ${escapeHtml(l.recipient)}` : ''}${l.recipient && l.note ? ' • ' : ''}${l.note ? escapeHtml(l.note) : ''}</p>
+              <p class="text-sm font-bold ${isVoided ? 'line-through text-slate-500' : 'text-slate-900'} mt-1">${escapeHtml(l.itemName || l.eventName || 'รายการแจกรางวัล')}</p>
+              <p class="text-[11px] text-slate-500 mt-0.5">${[l.eventName ? `กิจกรรม: ${escapeHtml(l.eventName)}` : '', l.linkedBillNo ? `บิล #${escapeHtml(l.linkedBillNo)}` : '', l.recipient ? `ผู้รับ: ${escapeHtml(l.recipient)}` : '', l.note ? escapeHtml(l.note) : '', isVoided && l.voidReason ? `เหตุผลยกเลิก: ${escapeHtml(l.voidReason)}` : ''].filter(Boolean).join(' • ')}</p>
             </div>
-            <div class="flex items-center gap-2.5 shrink-0">
+            <div class="flex items-center gap-2 shrink-0">
               <div class="text-right">
-                <p class="text-sm font-extrabold tabular-nums ${isCash ? 'text-rose-700' : 'text-amber-700'}">${isCash ? formatCurrency(l.cashAmount) : `ทุน ${formatCurrency(l.totalCost)}`}</p>
-                <p class="text-[10px] text-slate-400">${isCash ? 'ลงรายจ่ายแล้ว' : 'ตัดสต๊อกแล้ว'}</p>
+                <p class="text-sm font-extrabold tabular-nums ${isVoided ? 'text-slate-400 line-through' : 'text-amber-700'}">ทุน ${formatCurrency(totalCost)}</p>
+                <p class="text-[10px] text-emerald-700 font-bold">เก็บลูกค้า ฿0.00</p>
               </div>
-              <button type="button" onclick="deleteActivityLog('${l.id}')" class="min-w-[36px] min-h-[36px] rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 text-xs font-bold cursor-pointer" title="ลบรายการนี้">🗑️</button>
+              <button type="button" onclick="openActivityReceipt('${escapeHtml(l.id)}')" class="min-h-[36px] px-3 rounded-xl bg-fuchsia-50 hover:bg-fuchsia-100 border border-fuchsia-200 text-fuchsia-700 text-xs font-bold cursor-pointer">🧾 ใบเสร็จ</button>
             </div>
           </div>
         `;
       }).join('');
+}
+
+function openActivityReceipt(actId) {
+  ensureActivityState();
+  const l = (appState.activityLogs || []).find((x) => x.id === actId);
+  if (!l) return;
+  activeActivityReceiptId = actId;
+  toggleActivityVoidBox(false);
+  const paper = document.getElementById('activity-receipt-paper');
+  if (!paper) return;
+  const isVoided = l.status === 'voided';
+  const tNo = normalizeTicketNumber(l.ticketNumber);
+  const items = Array.isArray(l.items) && l.items.length > 0
+    ? l.items
+    : (l.type === 'product' ? [{ name: l.itemName, qty: l.qty || 1, unit: l.unit || '', totalCost: Number(l.totalCost) || 0 }] : []);
+  const cashAmt = round2(Number(l.cashAmount) || 0);
+  const prodCost = round2(Number(l.totalProductCost !== undefined ? l.totalProductCost : (l.type === 'product' ? l.totalCost : 0)) || 0);
+  const totalCost = round2(prodCost + cashAmt);
+
+  paper.innerHTML = `
+    <div class="text-center pb-2 border-b border-dashed border-fuchsia-300">
+      <p class="text-base font-extrabold text-slate-900">บ่อตกปลาสาย 4 ฟิชชิ่ง</p>
+      <p class="text-xs font-bold text-fuchsia-700">ใบเสร็จกิจกรรม / แจกของรางวัล</p>
+      <p class="text-[11px] font-bold text-slate-500 mt-1 tabular-nums">${escapeHtml(l.id)} • ${escapeHtml(l.date || '')}${l.createdAt ? ` ${formatTimeTH(l.createdAt)} น.` : ''}</p>
+      <div class="mt-1.5 flex items-center justify-center gap-1.5 flex-wrap">
+        ${tNo ? `<span class="px-2.5 py-0.5 rounded-full bg-fuchsia-600 text-white text-xs font-extrabold">ตั๋ว #${tNo}${l.claimRound ? ` • ครั้งที่ ${l.claimRound}` : ''}</span>` : ''}
+        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${isVoided ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}">${isVoided ? 'ยกเลิกแล้ว' : 'ใช้งานอยู่'}</span>
+      </div>
+    </div>
+    <div class="space-y-1 text-xs text-slate-700">
+      ${l.eventName ? `<div class="flex justify-between gap-2"><span class="text-slate-500">กิจกรรม</span><span class="font-bold text-right">${escapeHtml(l.eventName)}</span></div>` : ''}
+      ${l.linkedBillNo ? `<div class="flex justify-between gap-2"><span class="text-slate-500">บิลลูกค้าที่ผูก</span><span class="font-bold">#${escapeHtml(l.linkedBillNo)}</span></div>` : ''}
+      ${l.recipient ? `<div class="flex justify-between gap-2"><span class="text-slate-500">ผู้รับ / ซุ้ม</span><span class="font-bold text-right">${escapeHtml(l.recipient)}</span></div>` : ''}
+      ${l.note ? `<div class="flex justify-between gap-2"><span class="text-slate-500">หมายเหตุ</span><span class="text-right">${escapeHtml(l.note)}</span></div>` : ''}
+      ${isVoided && l.voidReason ? `<div class="rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-1.5 text-rose-700 font-bold">เหตุผลยกเลิก: ${escapeHtml(l.voidReason)}</div>` : ''}
+    </div>
+    <div class="border-t border-dashed border-fuchsia-300 pt-2 space-y-1 text-xs">
+      ${items.map((it) => `
+        <div class="flex justify-between gap-2">
+          <span class="font-semibold text-slate-900">${escapeHtml(it.name)} x${it.qty}${it.unit ? ' ' + escapeHtml(it.unit) : ''}</span>
+          <span class="tabular-nums text-slate-600">ทุน ${formatCurrency(it.totalCost)}</span>
+        </div>
+      `).join('')}
+      ${cashAmt > 0 ? `
+        <div class="flex justify-between gap-2 text-rose-700 font-bold">
+          <span>เงินรางวัล (${paymentMethodLabel(l.paymentMethod || 'cash')})</span>
+          <span class="tabular-nums">${formatCurrency(cashAmt)}</span>
+        </div>
+      ` : ''}
+    </div>
+    <div class="border-t border-dashed border-fuchsia-300 pt-2 space-y-1 text-xs">
+      <div class="flex justify-between font-bold text-amber-800">
+        <span>ต้นทุนรวมทั้งหมด</span>
+        <span class="tabular-nums">${formatCurrency(totalCost)}</span>
+      </div>
+      <div class="flex justify-between text-base font-extrabold text-emerald-700 pt-1">
+        <span>ยอดเก็บจากลูกค้า</span>
+        <span class="tabular-nums">฿0.00</span>
+      </div>
+    </div>
+  `;
+
+  const voidBtn = document.getElementById('ar-open-void-btn');
+  if (voidBtn) voidBtn.classList.toggle('hidden', isVoided);
+  openModal('modal-activity-receipt');
+}
+
+function toggleActivityVoidBox(show) {
+  const box = document.getElementById('ar-void-box');
+  const reason = document.getElementById('ar-void-reason');
+  if (box) box.classList.toggle('hidden', !show);
+  if (show && reason) {
+    reason.value = '';
+    setTimeout(() => reason.focus(), 50);
+  }
+}
+
+function confirmVoidActivityBill() {
+  ensureActivityState();
+  const l = (appState.activityLogs || []).find((x) => x.id === activeActivityReceiptId);
+  if (!l || l.status === 'voided') return;
+  const reason = (document.getElementById('ar-void-reason')?.value || '').trim();
+  if (!reason) {
+    showToast('กรุณาระบุเหตุผลในการยกเลิกบิลกิจกรรม', 'error');
+    return;
+  }
+  // Restore stock
+  if (Array.isArray(l.items) && l.items.length > 0) {
+    l.items.forEach((it) => {
+      const p = (appState.products || []).find((x) => x.id === it.productId);
+      if (p) p.giftQty = Math.max(0, (Number(p.giftQty) || 0) - (Number(it.qty) || 0));
+    });
+  } else if (l.type === 'product' && l.productId) {
+    const p = (appState.products || []).find((x) => x.id === l.productId);
+    if (p) p.giftQty = Math.max(0, (Number(p.giftQty) || 0) - (Number(l.qty) || 0));
+  }
+  // Remove unsynced linked expense if any
+  if (l.expenseId) {
+    appState.expenses = (appState.expenses || []).filter((e) => !(e.id === l.expenseId && !e.synced));
+  }
+  l.status = 'voided';
+  l.voidReason = reason;
+  l.voidedAt = new Date().toISOString();
+  try {
+    l.receiptImageUrl = renderActivityReceiptCanvasDataUrl(l);
+  } catch (err) {}
+
+  saveState();
+  toggleActivityVoidBox(false);
+  renderHeaderAndKPIs();
+  renderExpenses();
+  if (typeof renderStockTable === 'function') renderStockTable();
+  renderActivities();
+  openActivityReceipt(l.id);
+  showToast(`ยกเลิกบิล ${l.id} และคืนสต๊อกเรียบร้อย`);
+}
+
+function renderActivityReceiptCanvasDataUrl(l) {
+  const items = Array.isArray(l.items) && l.items.length > 0
+    ? l.items
+    : (l.type === 'product' ? [{ name: l.itemName, qty: l.qty || 1, unit: l.unit || '', totalCost: Number(l.totalCost) || 0 }] : []);
+  const cashAmt = round2(Number(l.cashAmount) || 0);
+  const prodCost = round2(Number(l.totalProductCost !== undefined ? l.totalProductCost : (l.type === 'product' ? l.totalCost : 0)) || 0);
+  const totalCost = round2(prodCost + cashAmt);
+  const tNo = normalizeTicketNumber(l.ticketNumber);
+  const isVoided = l.status === 'voided';
+
+  const lineCount = 8 + items.length + (cashAmt > 0 ? 1 : 0) + (l.eventName ? 1 : 0) + (l.recipient ? 1 : 0) + (l.linkedBillNo ? 1 : 0) + (isVoided ? 1 : 0);
+  const w = 520;
+  const h = Math.max(420, 180 + lineCount * 32);
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = '#c026d3';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(12, 12, w - 24, h - 24);
+
+  let y = 58;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 26px sans-serif';
+  ctx.fillText('บ่อตกปลาสาย 4 ฟิชชิ่ง', w / 2, y);
+  y += 30;
+  ctx.fillStyle = '#a21caf';
+  ctx.font = 'bold 18px sans-serif';
+  ctx.fillText('ใบเสร็จกิจกรรม / แจกของรางวัล', w / 2, y);
+  y += 26;
+  ctx.fillStyle = '#475569';
+  ctx.font = '14px sans-serif';
+  ctx.fillText(`${l.id} • ${l.date || ''}${l.createdAt ? ' ' + formatTimeTH(l.createdAt) + ' น.' : ''}`, w / 2, y);
+  y += 28;
+  if (tNo) {
+    ctx.fillStyle = '#a21caf';
+    ctx.font = 'bold 18px sans-serif';
+    ctx.fillText(`ตั๋ว #${tNo}${l.claimRound ? ' • ครั้งที่ ' + l.claimRound : ''}`, w / 2, y);
+    y += 26;
+  }
+  if (isVoided) {
+    ctx.fillStyle = '#be123c';
+    ctx.font = 'bold 18px sans-serif';
+    ctx.fillText('*** ยกเลิกแล้ว ***', w / 2, y);
+    y += 26;
+  }
+
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(32, y);
+  ctx.lineTo(w - 32, y);
+  ctx.stroke();
+  y += 28;
+
+  const drawRow = (left, right, colorLeft = '#0f172a', colorRight = '#334155', bold = false) => {
+    ctx.font = (bold ? 'bold ' : '') + '15px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = colorLeft;
+    ctx.fillText(left, 36, y);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = colorRight;
+    ctx.fillText(right, w - 36, y);
+    y += 28;
+  };
+
+  if (l.eventName) drawRow('กิจกรรม', l.eventName, '#64748b', '#0f172a', true);
+  if (l.linkedBillNo) drawRow('บิลที่ผูก', '#' + l.linkedBillNo, '#64748b', '#0f172a', true);
+  if (l.recipient) drawRow('ผู้รับ/ซุ้ม', l.recipient, '#64748b', '#0f172a', true);
+  if (isVoided && l.voidReason) drawRow('เหตุผลยกเลิก', l.voidReason, '#be123c', '#be123c', true);
+
+  y += 6;
+  ctx.beginPath();
+  ctx.moveTo(32, y - 16);
+  ctx.lineTo(w - 32, y - 16);
+  ctx.stroke();
+
+  items.forEach((it) => {
+    drawRow(`${it.name} x${it.qty}${it.unit ? ' ' + it.unit : ''}`, 'ทุน ' + formatCurrency(it.totalCost));
+  });
+  if (cashAmt > 0) {
+    drawRow('เงินรางวัล (' + paymentMethodLabel(l.paymentMethod || 'cash') + ')', formatCurrency(cashAmt), '#be123c', '#be123c', true);
+  }
+
+  y += 10;
+  ctx.beginPath();
+  ctx.moveTo(32, y - 18);
+  ctx.lineTo(w - 32, y - 18);
+  ctx.stroke();
+  drawRow('ต้นทุนรวมทั้งหมด', formatCurrency(totalCost), '#92400e', '#92400e', true);
+  drawRow('ยอดเก็บจากลูกค้า', '฿0.00 (ฟรี)', '#047857', '#047857', true);
+
+  return canvas.toDataURL('image/jpeg', 0.85);
+}
+
+function saveCurrentActivityReceiptImage() {
+  ensureActivityState();
+  const l = (appState.activityLogs || []).find((x) => x.id === activeActivityReceiptId);
+  if (!l) return;
+  const dataUrl = renderActivityReceiptCanvasDataUrl(l);
+  l.receiptImageUrl = dataUrl;
+  saveState();
+  const a = document.createElement('a');
+  a.href = dataUrl;
+  a.download = `${l.id}.jpg`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  showToast(`บันทึกรูปใบเสร็จ ${l.id}.jpg แล้ว`);
 }
 
 function openCashPrizeModal(editId = null) {
