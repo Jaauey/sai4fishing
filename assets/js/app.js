@@ -3643,11 +3643,55 @@ function openPaidBillDetailModal(billId) {
   const b = (appState.paidBills || []).find((x) => String(x.id) === String(billId)) || (sheetHistoryBills || []).find((x) => String(x.id) === String(billId));
   if (!b) return;
   currentPaidBillDetailId = String(b.id);
-  const rods = Array.isArray(b.rods) ? b.rods : [];
+  const parseSheetItemsText = (rawText, catalogList, allowFreeKeyword = false) => {
+    const txt = String(rawText || '').trim();
+    if (!txt) return { items: [], total: 0, hasUnknown: false };
+    const catMap = {};
+    (Array.isArray(catalogList) ? catalogList : []).forEach((it) => {
+      const k = String(it.name || '').trim().toLowerCase();
+      if (k) catMap[k] = Number(it.price) || 0;
+    });
+    const parts = txt.split(',').map((s) => s.trim()).filter(Boolean);
+    let total = 0;
+    let hasUnknown = false;
+    const items = parts.map((part) => {
+      const m = part.match(/^(.*?)\s*[x×]\s*(\d+(?:\.\d+)?)$/i);
+      const name = m ? m[1].trim() : part;
+      const qty = m ? (Number(m[2]) || 1) : 1;
+      const key = name.toLowerCase();
+      if (allowFreeKeyword && key.includes('สิทธิ์ปลาฟรี')) {
+        return { name, qty, price: 0, matched: true };
+      }
+      if (Object.prototype.hasOwnProperty.call(catMap, key)) {
+        const price = catMap[key];
+        total = round2(total + price * qty);
+        return { name, qty, price, matched: true };
+      }
+      hasUnknown = true;
+      return { name, qty, price: null, matched: false };
+    });
+    return { items, total, hasUnknown };
+  };
+
+  let rods = Array.isArray(b.rods) ? b.rods : [];
+  let orders = Array.isArray(b.orders) ? b.orders : [];
   const fishOnlyRodCount = Math.max(0, Number(b.fishOnlyRodCount) || 0);
-  const orders = Array.isArray(b.orders) ? b.orders : [];
-  const rodTotal = b.rodTotal != null ? Number(b.rodTotal) : round2(rods.reduce((s, r) => s + (Number(r.price) || 0) * (Number(r.qty) || 0), 0));
-  const orderTotal = b.orderTotal != null ? Number(b.orderTotal) : round2(orders.reduce((s, o) => s + (Number(o.price) || 0) * (Number(o.qty) || 0), 0));
+  let rodParsed = null;
+  let orderParsed = null;
+  if (b.fromSheet && rods.length === 0 && b.rodsText) {
+    rodParsed = parseSheetItemsText(b.rodsText, appState.rodTypes || [], true);
+    rods = rodParsed.items;
+  }
+  if (b.fromSheet && orders.length === 0 && b.ordersText) {
+    orderParsed = parseSheetItemsText(b.ordersText, appState.products || [], false);
+    orders = orderParsed.items;
+  }
+  const rodTotal = b.rodTotal != null
+    ? Number(b.rodTotal)
+    : (rodParsed ? rodParsed.total : round2(rods.reduce((s, r) => s + (Number(r.price) || 0) * (Number(r.qty) || 0), 0)));
+  const orderTotal = b.orderTotal != null
+    ? Number(b.orderTotal)
+    : (orderParsed ? orderParsed.total : round2(orders.reduce((s, o) => s + (Number(o.price) || 0) * (Number(o.qty) || 0), 0)));
   const fishWeightKg = Math.max(0, Number(b.fishWeightKg) || 0);
   const fishTotal = Number(b.fishTotal) || 0;
   const discount = Math.max(0, Number(b.discount) || 0);
@@ -3686,16 +3730,20 @@ function openPaidBillDetailModal(billId) {
     durEl.classList.add('hidden');
   }
 
+  const fmtLineAmt = (item) => (item.matched === false || item.price == null)
+    ? '<span class="text-slate-400 font-medium">ไม่พบราคา</span>'
+    : formatCurrency((Number(item.price) || 0) * (Number(item.qty) || 0));
+
   document.getElementById('pbd-rods-list').innerHTML = (rods.length === 0 && fishOnlyRodCount <= 0)
     ? (b.fromSheet && b.rodsText ? `<p class="text-slate-700 font-medium">${escapeHtml(b.rodsText)}</p>` : '<p class="text-slate-400">ไม่มีคันเบ็ดในบิลนี้</p>')
     : [
-        ...rods.map((r) => `<div class="flex justify-between"><span>${escapeHtml(r.name)} x${r.qty}</span><span class="font-bold tabular-nums">${formatCurrency((Number(r.price) || 0) * (Number(r.qty) || 0))}</span></div>`),
+        ...rods.map((r) => `<div class="flex justify-between"><span>${escapeHtml(r.name)} x${r.qty}</span><span class="font-bold tabular-nums">${fmtLineAmt(r)}</span></div>`),
         ...(fishOnlyRodCount > 0 ? [`<div class="flex justify-between text-sky-700"><span>สิทธิ์ปลาฟรี (ไม่คิดค่าคันเบ็ด) x${fishOnlyRodCount}</span><span class="font-bold tabular-nums">${formatCurrency(0)}</span></div>`] : [])
       ].join('');
 
   document.getElementById('pbd-orders-list').innerHTML = orders.length === 0
     ? (b.fromSheet && b.ordersText ? `<p class="text-slate-700 font-medium">${escapeHtml(b.ordersText)}</p>` : '<p class="text-slate-400">ไม่มีสินค้าเพิ่มเติม</p>')
-    : orders.map((o) => `<div class="flex justify-between"><span>${escapeHtml(o.name)} x${o.qty}</span><span class="font-bold tabular-nums">${formatCurrency((Number(o.price) || 0) * (Number(o.qty) || 0))}</span></div>`).join('');
+    : orders.map((o) => `<div class="flex justify-between"><span>${escapeHtml(o.name)} x${o.qty}</span><span class="font-bold tabular-nums">${fmtLineAmt(o)}</span></div>`).join('');
 
   const fishSec = document.getElementById('pbd-fish-section');
   if (fishWeightKg > 0 || fishTotal > 0) {
@@ -3706,8 +3754,8 @@ function openPaidBillDetailModal(billId) {
     fishSec.classList.add('hidden');
   }
 
-  document.getElementById('pbd-rod-total').textContent = formatCurrency(rodTotal);
-  document.getElementById('pbd-order-total').textContent = formatCurrency(orderTotal);
+  document.getElementById('pbd-rod-total').textContent = (rodParsed && rodParsed.hasUnknown && rodTotal === 0) ? 'ดูยอดสุทธิ' : formatCurrency(rodTotal);
+  document.getElementById('pbd-order-total').textContent = (orderParsed && orderParsed.hasUnknown && orderTotal === 0) ? 'ดูยอดสุทธิ' : formatCurrency(orderTotal);
   document.getElementById('pbd-fish-total').textContent = formatCurrency(fishTotal);
   document.getElementById('pbd-discount').textContent = `-${formatCurrency(discount)}`;
   document.getElementById('pbd-discount-row').classList.toggle('hidden', discount <= 0);
