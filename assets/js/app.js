@@ -24,7 +24,8 @@ const DEFAULT_STATE = {
   paidBills: [],
   expenses: [],
   closePondHistory: [],
-  billCounter: 1
+  billCounter: 1,
+  lastExpenseAutoClearDate: ''
 };
 
 let appState = null;
@@ -314,7 +315,9 @@ async function loadStateFromDrive(manual = false) {
       closePondHistory: Array.isArray(remote.closePondHistory) ? remote.closePondHistory : []
     };
     migrateUnpaidPaidBillsBackToActive();
+    const clearedOldExpenses = autoClearOldSyncedExpenses({ skipSave: true });
     selectedBillId = appState.activeBills[0]?.id || null;
+    if (clearedOldExpenses > 0) saveState();
     saveState(true);
     renderHeaderAndKPIs();
     renderBillsList();
@@ -593,13 +596,21 @@ function getSyncedTodayTotals() {
     const unsyncedBills = paidBills.filter((b) => toLocalDateStr(b.paidAt) === today && (!b.id || !sheetBillIds.has(String(b.id).trim())));
     const localUnsyncedSales = unsyncedBills.reduce((s, b) => s + (Number(b.grandTotal) || 0), 0);
     const localUnsyncedCost = unsyncedBills.reduce((s, b) => s + calcBillOrderCost(b), 0);
+    const sheetExpSum = Number(sheetTodayKpi.totalExpenses) || 0;
+    const localTodayExpSum = expenses
+      .filter((e) => e.date === today)
+      .reduce((s, e) => s + (Number(e.amount) || 0), 0);
     const localUnsyncedExpenses = expenses
       .filter((e) => e.date === today && (!e.id || !sheetExpIds.has(String(e.id).trim())))
       .reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    // Safeguard: if Sheet returned expense IDs for today but totalExpenses === 0, the deployed Apps Script may be reading the wrong column
+    const effectiveTodayExpenses = (sheetExpSum === 0 && sheetExpIds.size > 0 && localTodayExpSum > 0)
+      ? round2(localTodayExpSum)
+      : round2(sheetExpSum + localUnsyncedExpenses);
     return {
       todaySales: round2((Number(sheetTodayKpi.totalSales) || 0) + localUnsyncedSales),
       todayCost: round2((Number(sheetTodayKpi.totalCost) || 0) + localUnsyncedCost),
-      todayExpenses: round2((Number(sheetTodayKpi.totalExpenses) || 0) + localUnsyncedExpenses)
+      todayExpenses: effectiveTodayExpenses
     };
   }
   const todayBills = paidBills.filter((b) => toLocalDateStr(b.paidAt) === today);
@@ -645,6 +656,15 @@ function renderHeaderAndKPIs() {
 function updateLiveClock() {
   const el = document.getElementById('live-clock');
   if (el) el.textContent = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+  if (appState) {
+    const today = getTodayDateStr();
+    if (appState.lastExpenseAutoClearDate && appState.lastExpenseAutoClearDate !== today) {
+      autoClearOldSyncedExpenses();
+      if (typeof loadTodayKpiFromSheet === 'function' && appState.settings?.webhookUrl) {
+        loadTodayKpiFromSheet(false);
+      }
+    }
+  }
   const billsTab = document.getElementById('tab-bills');
   if (billsTab && !billsTab.classList.contains('hidden') && appState && (appState.activeBills || []).length > 0) {
     renderBillsList();
@@ -3915,7 +3935,7 @@ function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
 
 function sheetHasTimeCol_(sheet) {
   if (!sheet || sheet.getLastRow() < 1 || sheet.getLastColumn() < 3) return false;
-  return String(sheet.getRange(1, 3).getValue() || '').trim() === 'เวลา';
+  return String(sheet.getRange(1, 3).getValue() || '').replace(/\\s+/g, '') === 'เวลา';
 }
 
 function recalcDailySummary_(ss, dateVal) {
@@ -4253,11 +4273,18 @@ function doPost(e) {
       const seenAllExpIds = {};
 
       if (expSheetRef && expSheetRef.getLastRow() > 1) {
+        const eLastCol = Math.max(6, expSheetRef.getLastColumn());
+        const eHeaders = expSheetRef.getRange(1, 1, 1, eLastCol).getValues()[0].map(function(h) { return String(h || '').replace(/\\s+/g, ''); });
         const eOff = sheetHasTimeCol_(expSheetRef) ? 1 : 0;
-        const eRows = expSheetRef.getRange(2, 1, expSheetRef.getLastRow() - 1, 5 + eOff).getValues();
+        const amtIdxHeader = eHeaders.indexOf('จำนวนเงิน');
+        const dateIdxHeader = eHeaders.indexOf('วันที่จ่าย');
+        const amtIdx = amtIdxHeader !== -1 ? amtIdxHeader : (4 + eOff);
+        const dateIdx = dateIdxHeader !== -1 ? dateIdxHeader : 1;
+        const eRows = expSheetRef.getRange(2, 1, expSheetRef.getLastRow() - 1, Math.max(amtIdx + 1, dateIdx + 1)).getValues();
         eRows.forEach(function(er) {
           const eId = String(er[0] || '').trim();
-          const amt = Number(er[4 + eOff]) || 0;
+          const amtRaw = er[amtIdx];
+          const amt = typeof amtRaw === 'number' ? amtRaw : (Number(String(amtRaw || '').replace(/[฿,\\s]/g, '')) || 0);
           if (!eId || !seenAllExpIds[eId]) {
             if (eId) {
               seenAllExpIds[eId] = true;
@@ -4266,7 +4293,7 @@ function doPost(e) {
             allExpenseCount += 1;
             allExpensesTotal += amt;
           }
-          if (normalizeDateKey_(er[1]) !== targetDate) return;
+          if (normalizeDateKey_(er[dateIdx]) !== targetDate) return;
           if (eId && seenExpIds[eId]) return;
           if (eId) {
             seenExpIds[eId] = true;
@@ -5082,13 +5109,21 @@ function renderExpenses() {
   document.getElementById('exp-today-total').textContent = formatCurrency(todayExpenses);
   const catQ = document.getElementById('exp-category-filter')?.value || 'all';
   const searchQ = (document.getElementById('exp-search-input')?.value || '').trim();
-  let totalDisplay = round2(filtered.reduce((s, e) => s + (Number(e.amount) || 0), 0));
-  if (catQ === 'all' && !searchQ && sheetTodayKpi && typeof sheetTodayKpi.allExpensesTotal === 'number') {
-    const allSheetExpIds = new Set((sheetTodayKpi.allExpenseIds || []).map((id) => String(id || '').trim()).filter(Boolean));
-    const localUnsyncedAll = all
-      .filter((e) => !e.id || !allSheetExpIds.has(String(e.id).trim()))
+  let totalDisplay = round2(
+    filtered.filter((e) => e.date === today && e.synced).reduce((s, e) => s + (Number(e.amount) || 0), 0)
+  );
+  if (catQ === 'all' && !searchQ && sheetTodayKpi && sheetTodayKpi.date === today) {
+    const sheetExpIds = new Set((sheetTodayKpi.expenseIds || []).map((id) => String(id || '').trim()).filter(Boolean));
+    const sheetExpSum = Number(sheetTodayKpi.totalExpenses) || 0;
+    const localTodaySyncedSum = round2(
+      all.filter((e) => e.date === today && e.synced).reduce((s, e) => s + (Number(e.amount) || 0), 0)
+    );
+    const localTodaySyncedNotInSheet = all
+      .filter((e) => e.date === today && e.synced && (!e.id || !sheetExpIds.has(String(e.id).trim())))
       .reduce((s, e) => s + (Number(e.amount) || 0), 0);
-    totalDisplay = round2(sheetTodayKpi.allExpensesTotal + localUnsyncedAll);
+    totalDisplay = (sheetExpSum === 0 && sheetExpIds.size > 0 && localTodaySyncedSum > 0)
+      ? localTodaySyncedSum
+      : round2(sheetExpSum + localTodaySyncedNotInSheet);
   }
   document.getElementById('exp-filtered-total').textContent = formatCurrency(totalDisplay);
   const syncedCount = all.filter((e) => e.synced).length;
@@ -5119,6 +5154,30 @@ function renderExpenses() {
         </div>
       </div>
     `).join('');
+}
+
+function autoClearOldSyncedExpenses(options = {}) {
+  const { silent = false, skipSave = false } = options;
+  if (!appState) return 0;
+  const today = getTodayDateStr();
+  const all = Array.isArray(appState.expenses) ? appState.expenses : [];
+  const toRemove = all.filter((e) => e && e.synced && e.date && String(e.date).trim() < today);
+  if (toRemove.length === 0) {
+    if (appState.lastExpenseAutoClearDate !== today) {
+      appState.lastExpenseAutoClearDate = today;
+      if (!skipSave) saveState(true);
+    }
+    return 0;
+  }
+  appState.expenses = all.filter((e) => !(e && e.synced && e.date && String(e.date).trim() < today));
+  appState.lastExpenseAutoClearDate = today;
+  if (!skipSave) saveState();
+  if (typeof renderHeaderAndKPIs === 'function') renderHeaderAndKPIs();
+  if (typeof renderExpenses === 'function') renderExpenses();
+  if (!silent && typeof showToast === 'function') {
+    showToast(`เริ่มต้นวันใหม่: เคลียร์ประวัติรายจ่ายที่ซิงก์แล้วของวันก่อนหน้า ${toRemove.length} รายการ`);
+  }
+  return toRemove.length;
 }
 
 function clearSyncedExpenses() {
@@ -6587,6 +6646,7 @@ function migrateUnpaidPaidBillsBackToActive() {
 function initApp() {
   appState = loadState();
   migrateUnpaidPaidBillsBackToActive();
+  autoClearOldSyncedExpenses();
   const queryWebhook = getWebhookUrlFromQuery();
   if (queryWebhook && queryWebhook !== appState.settings.webhookUrl) {
     appState.settings.webhookUrl = queryWebhook;
