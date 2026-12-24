@@ -644,14 +644,24 @@ function renderHeaderAndKPIs() {
   const expenses = appState.expenses || [];
   const today = getTodayDateStr();
 
-  let activeRods = 0;
+  let todayTotalRods = 0;
   let openTotal = 0;
   let unassignedCount = 0;
+  const countRegisteredRods = (bill) => {
+    if (!bill || bill.type === 'fish_only' || bill.isFishOnly) return 0;
+    const rods = Array.isArray(bill.rods) ? bill.rods : [];
+    return rods.reduce((s, r) => s + (Number(r.qty) || 0), 0);
+  };
   activeBills.forEach((b) => {
     const t = calcBillTotals(b);
-    activeRods += t.totalRods;
+    todayTotalRods += countRegisteredRods(b);
     openTotal += t.grandTotal;
     if (b.isUnassigned || b.type === 'unassigned') unassignedCount++;
+  });
+  paidBills.forEach((b) => {
+    if (b.fromSheet) return;
+    if (toLocalDateStr(b.paidAt) !== today) return;
+    todayTotalRods += countRegisteredRods(b);
   });
 
   const { todaySales, todayCost, todayExpenses } = getSyncedTodayTotals();
@@ -663,7 +673,7 @@ function renderHeaderAndKPIs() {
   document.getElementById('badge-unassigned-bills').textContent = String(unassignedCount);
 
   document.getElementById('kpi-active-bills').textContent = String(activeBills.length);
-  document.getElementById('kpi-active-rods').textContent = `${activeRods} คัน`;
+  document.getElementById('kpi-active-rods').textContent = `${todayTotalRods} คัน`;
   document.getElementById('kpi-open-total').textContent = formatCurrency(openTotal);
   document.getElementById('kpi-today-sales').textContent = formatCurrency(todaySales);
   document.getElementById('kpi-today-net').textContent = formatCurrency(round2(todaySales - todayCost - todayExpenses));
@@ -1805,7 +1815,7 @@ function updateNewBillSummary() {
   renderNewBillTicketSummary();
 }
 
-function createNewBill() {
+function createNewBill(closeImmediately = false) {
   const rods = (appState.rodTypes || [])
     .map((rt) => ({ typeId: rt.id, name: rt.name, price: Number(rt.price) || 0, qty: Number(newBillRodDraft[rt.id]) || 0 }))
     .filter((r) => r.qty > 0);
@@ -1839,25 +1849,29 @@ function createNewBill() {
   const orderTotalAmt = round2(ordersSnapshot.reduce((s, o) => s + o.price * o.qty, 0));
   const totalOrdersQty = ordersSnapshot.reduce((s, o) => s + o.qty, 0);
   const totalAmt = round2(rodTotalAmt + orderTotalAmt);
+  const isInstantClose = !!closeImmediately;
   openMidPaymentModal({
     type: 'open_bill',
-    title: ordersSnapshot.length > 0 ? 'ชำระเงินค่าคันเบ็ด + สินค้าเพิ่มเติม (เปิดบิลใหม่)' : 'ชำระเงินค่าคันเบ็ด (เปิดบิลใหม่)',
+    title: isInstantClose
+      ? (ordersSnapshot.length > 0 ? 'ชำระเงิน & ปิดบิลทันที (คันเบ็ด + สินค้าเพิ่มเติม)' : 'ชำระเงิน & ปิดบิลทันที (ลงทะเบียนคันเบ็ด)')
+      : (ordersSnapshot.length > 0 ? 'ชำระเงินค่าคันเบ็ด + สินค้าเพิ่มเติม (เปิดบิลใหม่)' : 'ชำระเงินค่าคันเบ็ด (เปิดบิลใหม่)'),
     subtitle: `${customerNameInput || 'ลูกค้าใหม่'}${spotInput ? ` • ${spotInput}` : ''}`,
     items: [
       ...rods.map((r) => ({ name: r.name, qty: r.qty, price: r.price, total: round2(r.price * r.qty) })),
       ...ordersSnapshot.map((o) => ({ name: o.name, qty: o.qty, price: o.price, total: round2(o.price * o.qty) }))
     ],
     amount: totalAmt,
-    confirmLabel: 'ยืนยันรับชำระ & เปิดบิล',
+    confirmLabel: isInstantClose ? 'ยืนยันรับชำระ & ปิดบิลทันที' : 'ยืนยันรับชำระ & เปิดบิล',
     onConfirm: (payment) => {
       const billNo = String(appState.billCounter || 1).padStart(3, '0');
       appState.billCounter = (appState.billCounter || 1) + 1;
+      const nowIso = new Date().toISOString();
       const bill = {
         id: 'bill-' + Date.now(),
         billNo,
         customerName: customerNameInput || `ลูกค้า #${billNo}`,
         spot: spotInput,
-        openedAt: new Date().toISOString(),
+        openedAt: nowIso,
         rods: rods.map((r) => ({ ...r, paidQty: payment.isUnpaid ? 0 : r.qty, paid: !payment.isUnpaid })),
         orders: ordersSnapshot.map((o) => ({ ...o, paidQty: payment.isUnpaid ? 0 : o.qty, paid: !payment.isUnpaid })),
         paymentLogs: payment.isUnpaid ? [] : [
@@ -1878,6 +1892,39 @@ function createNewBill() {
       registerTodayTickets(selectedTickets);
       newBillTickets = [];
       newBillOrderCart = [];
+      if (isInstantClose && !payment.isUnpaid) {
+        const paid = {
+          ...bill,
+          isUnassigned: false,
+          type: 'standard',
+          rodTotal: rodTotalAmt,
+          orderTotal: orderTotalAmt,
+          extraOrderTotal: 0,
+          orderCost: calcBillOrderCost({ orders: bill.orders }),
+          fishTotal: 0,
+          alreadyPaidAmount: totalAmt,
+          paidAtCheckout: 0,
+          grandTotal: totalAmt,
+          paidAt: payment.paidAt || nowIso,
+          paymentMethod: payment.paymentMethod || 'cash',
+          cashReceived: payment.cashReceived != null ? payment.cashReceived : totalAmt,
+          change: payment.change != null ? payment.change : 0,
+          slipImageUrl: payment.slipImageUrl || ''
+        };
+        appState.paidBills.unshift(paid);
+        if (typeof applyBillSalesToStock === 'function') applyBillSalesToStock(paid);
+        saveState();
+        closeModal('modal-new-bill');
+        renderHeaderAndKPIs();
+        renderBillsList();
+        renderHistory();
+        showToast(`รับชำระ ${formatCurrency(totalAmt)} และปิดบิล #${billNo} เรียบร้อย`);
+        openPaidBillDetailModal(paid.id);
+        ensureReceiptImageOnDrive(paid).then((rUrl) => {
+          if (rUrl) saveState();
+        });
+        return;
+      }
       appState.activeBills.unshift(bill);
       selectedBillId = bill.id;
       saveState();
@@ -3590,9 +3637,12 @@ function printReceiptModal() {
   setTimeout(() => document.body.classList.remove('printing-receipt'), 300);
 }
 
+let currentPaidBillDetailId = null;
+
 function openPaidBillDetailModal(billId) {
   const b = (appState.paidBills || []).find((x) => String(x.id) === String(billId)) || (sheetHistoryBills || []).find((x) => String(x.id) === String(billId));
   if (!b) return;
+  currentPaidBillDetailId = String(b.id);
   const rods = Array.isArray(b.rods) ? b.rods : [];
   const fishOnlyRodCount = Math.max(0, Number(b.fishOnlyRodCount) || 0);
   const orders = Array.isArray(b.orders) ? b.orders : [];
@@ -4493,12 +4543,16 @@ function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
     SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('ใกล้หมด').setBackground('#fef3c7').setFontColor('#b45309').setBold(true).setRanges([statusRange]).build(),
     SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('พร้อมขาย').setBackground('#dcfce7').setFontColor('#15803d').setBold(true).setRanges([statusRange]).build()
   ];
-  stockSheet.setConditionalFormatRules(rules);
+  try {
+    stockSheet.setConditionalFormatRules(rules);
+  } catch (cfErr) {}
 
-  const fullRange = stockSheet.getRange(1, 1, stockSheet.getLastRow(), colCount);
-  const existingFilter = stockSheet.getFilter();
-  if (existingFilter) existingFilter.remove();
-  fullRange.createFilter();
+  try {
+    const fullRange = stockSheet.getRange(1, 1, stockSheet.getLastRow(), colCount);
+    const existingFilter = stockSheet.getFilter();
+    if (existingFilter) existingFilter.remove();
+    fullRange.createFilter();
+  } catch (fErr) {}
 
   return true;
 }
@@ -4610,7 +4664,7 @@ function recalcDailySummary_(ss, dateVal) {
   if (!existingFormulaB) {
     const formulaRow = [
       '=IF(A' + targetRow + '="","",COUNTIF(\\'รายละเอียดบิล\\'!$B$2:$B,A' + targetRow + '))',
-      '=IF(A' + targetRow + '="","",IFERROR(SUMPRODUCT((\\'รายละเอียดบิล\\'!$B$2:$B=A' + targetRow + ')*(\\'รายละเอียดบิล\\'!$G$2:$G<>"ไม่เปิดบิล/ชั่งปลาออก")*VALUE(IFERROR(REGEXEXTRACT(\\'รายละเอียดบิล\\'!$H$2:$H,"x(\\\\d+)"),0))),0))',
+      '=IF(A' + targetRow + '="","",IFERROR(SUM(MAP(\\'รายละเอียดบิล\\'!$B$2:$B,\\'รายละเอียดบิล\\'!$G$2:$G,\\'รายละเอียดบิล\\'!$H$2:$H,LAMBDA(d,t,r,IF(AND(d=A' + targetRow + ',t<>"ไม่เปิดบิล/ชั่งปลาออก",r<>""),SUM(ARRAYFORMULA(IFERROR(VALUE(REGEXEXTRACT(SPLIT(TO_TEXT(r),","),"x\\\\s*(\\\\d+)")),0))),0)))),0))',
       '=IF(A' + targetRow + '="","",SUMIF(\\'รายละเอียดบิล\\'!$B$2:$B,A' + targetRow + ',\\'รายละเอียดบิล\\'!$J$2:$J))',
       '=IF(A' + targetRow + '="","",SUMIFS(\\'ประวัติชำระและสลิป\\'!$H$2:$H,\\'ประวัติชำระและสลิป\\'!$B$2:$B,A' + targetRow + ',\\'ประวัติชำระและสลิป\\'!$G$2:$G,"*เงินสด*"))',
       '=IF(A' + targetRow + '="","",SUMIFS(\\'ประวัติชำระและสลิป\\'!$H$2:$H,\\'ประวัติชำระและสลิป\\'!$B$2:$B,A' + targetRow + ',\\'ประวัติชำระและสลิป\\'!$G$2:$G,"*โอน*"))',
@@ -4691,7 +4745,7 @@ function doPost(e) {
   try {
     const data = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     const action = data.action || 'close_pond';
-    if (action !== 'ping' && action !== 'close_pond' && action !== 'save_state' && action !== 'load_state' && action !== 'upload_image' && action !== 'daily_kpi' && action !== 'sync_stock' && action !== 'load_stock' && action !== 'load_history' && action !== 'expense') {
+    if (action !== 'ping' && action !== 'close_pond' && action !== 'save_state' && action !== 'load_state' && action !== 'upload_image' && action !== 'daily_kpi' && action !== 'sync_stock' && action !== 'load_stock' && action !== 'load_history' && action !== 'expense' && action !== 'delete_bill') {
       return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'ไม่รองรับคำสั่ง: ' + action })).setMimeType(ContentService.MimeType.JSON);
     }
     const expectedToken = String(PropertiesService.getScriptProperties().getProperty('API_TOKEN') || '').trim();
@@ -5282,6 +5336,70 @@ function doPost(e) {
       }
     }
 
+    if (action === 'delete_bill') {
+      const lock = LockService.getScriptLock();
+      if (!lock.tryLock(10000)) {
+        return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'ระบบกำลังทำงานอื่นอยู่ กรุณาลองอีกครั้ง' })).setMimeType(ContentService.MimeType.JSON);
+      }
+      try {
+        const billId = String(data.billId || '').trim();
+        if (!billId) {
+          return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'ไม่พบรหัสบิลที่ต้องการลบ' })).setMimeType(ContentService.MimeType.JSON);
+        }
+        const affectedDates = {};
+        if (data.date) {
+          const nd = normalizeDateKey_(data.date);
+          if (nd) affectedDates[nd] = true;
+        }
+        let deletedBillRows = 0;
+        let deletedSlipRows = 0;
+
+        const billsSheetDel = ss.getSheetByName('รายละเอียดบิล');
+        if (billsSheetDel && billsSheetDel.getLastRow() > 1) {
+          const lastR = billsSheetDel.getLastRow();
+          const vals = billsSheetDel.getRange(2, 1, lastR - 1, 2).getValues();
+          for (let i = vals.length - 1; i >= 0; i--) {
+            if (String(vals[i][0] || '').trim() === billId) {
+              const rowDate = normalizeDateKey_(vals[i][1]);
+              if (rowDate) affectedDates[rowDate] = true;
+              billsSheetDel.deleteRow(i + 2);
+              deletedBillRows += 1;
+            }
+          }
+        }
+
+        const slipSheetDel = ss.getSheetByName('ประวัติชำระและสลิป');
+        if (slipSheetDel && slipSheetDel.getLastRow() > 1) {
+          const lastR = slipSheetDel.getLastRow();
+          const vals = slipSheetDel.getRange(2, 1, lastR - 1, 2).getValues();
+          for (let i = vals.length - 1; i >= 0; i--) {
+            if (String(vals[i][0] || '').trim() === billId) {
+              const rowDate = normalizeDateKey_(vals[i][1]);
+              if (rowDate) affectedDates[rowDate] = true;
+              slipSheetDel.deleteRow(i + 2);
+              deletedSlipRows += 1;
+            }
+          }
+        }
+
+        const recalculatedDates = Object.keys(affectedDates);
+        recalculatedDates.forEach(function(dKey) {
+          recalcDailySummary_(ss, dKey);
+        });
+        SpreadsheetApp.flush();
+        return ContentService.createTextOutput(JSON.stringify({
+          ok: true,
+          billId: billId,
+          deletedBillRows: deletedBillRows,
+          deletedSlipRows: deletedSlipRows,
+          recalculatedDates: recalculatedDates,
+          codeVersion: '2026-12-24-v10-delete-bill-rod-fix'
+        })).setMimeType(ContentService.MimeType.JSON);
+      } finally {
+        lock.releaseLock();
+      }
+    }
+
     const lock = LockService.getScriptLock();
     if (!lock.tryLock(10000)) {
       return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'ระบบกำลังบันทึกข้อมูลปิดบ่ออื่นอยู่ กรุณาลองอีกครั้ง' })).setMimeType(ContentService.MimeType.JSON);
@@ -5496,7 +5614,7 @@ function doPost(e) {
       lock.releaseLock();
     }
   } catch (err) {
-    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: err.message })).setMimeType(ContentService.MimeType.JSON);
+    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: err.message, codeVersion: '2026-12-24-v10-delete-bill-rod-fix' })).setMimeType(ContentService.MimeType.JSON);
   }
 }`;
 }
@@ -8260,3 +8378,152 @@ document.addEventListener('DOMContentLoaded', () => {
     if (el && !el.value) el.value = t;
   });
 });
+
+
+let cancelTargetBillId = null;
+
+function revertBillSalesFromStock(bill) {
+  if (!bill || !Array.isArray(bill.orders) || !bill.orders.length) return;
+  let changed = false;
+  bill.orders.forEach((o) => {
+    const qty = Number(o.qty) || 0;
+    if (qty <= 0) return;
+    const p = (appState.products || []).find((x) => (o.productId && x.id === o.productId) || String(x.name || '').trim() === String(o.name || '').trim());
+    if (p) {
+      p.soldQty = Math.max(0, (Number(p.soldQty) || 0) - qty);
+      changed = true;
+    }
+  });
+  if (changed) {
+    saveState();
+    renderStockTable();
+  }
+}
+
+function releaseTodayTickets(tickets, dateStr = getTodayDateStr()) {
+  const norm = normalizeTicketArray(tickets);
+  if (!norm.length) return;
+  const reg = ensureTicketRegistry();
+  if (!Array.isArray(reg[dateStr])) return;
+  const removeSet = new Set(norm);
+  reg[dateStr] = reg[dateStr].filter((t) => !removeSet.has(padTicket2(t)));
+}
+
+function toggleCancelBillTokenVisibility() {
+  const el = document.getElementById('cb-token-input');
+  const btn = document.getElementById('cb-token-toggle-btn');
+  if (!el) return;
+  const show = el.type === 'password';
+  el.type = show ? 'text' : 'password';
+  if (btn) btn.textContent = show ? '🙈' : '👁️';
+}
+
+function setCancelBillStatus(msg, isError = false) {
+  const el = document.getElementById('cb-status');
+  if (!el) return;
+  if (!msg) {
+    el.classList.add('hidden');
+    el.textContent = '';
+    return;
+  }
+  el.textContent = msg;
+  el.className = `rounded-xl p-2.5 text-xs font-bold ${isError ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}`;
+}
+
+function openCancelPaidBillModal(billId) {
+  const b = (appState.paidBills || []).find((x) => String(x.id) === String(billId))
+    || (sheetHistoryBills || []).find((x) => String(x.id) === String(billId));
+  if (!b) {
+    showToast('ไม่พบข้อมูลบิลที่ต้องการยกเลิก', 'error');
+    return;
+  }
+  cancelTargetBillId = String(b.id);
+  const bDate = b.fromSheet ? (b.dateStr || toLocalDateStr(b.paidAt)) : toLocalDateStr(b.paidAt);
+  const sumEl = document.getElementById('cb-bill-summary');
+  if (sumEl) {
+    sumEl.textContent = `บิล #${b.billNo || '-'} • ${b.customerName || 'ลูกค้า'} • ${formatCurrency(b.grandTotal)} • ${bDate}`;
+  }
+  const inp = document.getElementById('cb-token-input');
+  if (inp) {
+    inp.type = 'password';
+    inp.value = ''; // ต้องกรอกใหม่ทุกครั้ง ห้ามเติมอัตโนมัติ
+  }
+  const tog = document.getElementById('cb-token-toggle-btn');
+  if (tog) tog.textContent = '👁️';
+  setCancelBillStatus('');
+  openModal('modal-cancel-bill-token');
+  setTimeout(() => { try { inp?.focus(); } catch (_) {} }, 120);
+}
+
+async function confirmCancelPaidBill() {
+  const billId = cancelTargetBillId;
+  if (!billId) return;
+  const localIdx = (appState.paidBills || []).findIndex((x) => String(x.id) === billId);
+  const sheetIdx = (sheetHistoryBills || []).findIndex((x) => String(x.id) === billId);
+  const b = (localIdx >= 0 ? appState.paidBills[localIdx] : null) || (sheetIdx >= 0 ? sheetHistoryBills[sheetIdx] : null);
+  if (!b) {
+    setCancelBillStatus('ไม่พบบิลนี้ในระบบแล้ว', true);
+    return;
+  }
+  const enteredToken = (document.getElementById('cb-token-input')?.value || '').trim();
+  if (!enteredToken) {
+    setCancelBillStatus('กรุณากรอกรหัส API_TOKEN ก่อนลบทุกครั้ง', true);
+    return;
+  }
+  const webhookUrl = (appState?.settings?.webhookUrl || '').trim();
+  const btn = document.getElementById('cb-confirm-btn');
+  const oldText = btn ? btn.textContent : 'ยืนยันลบบิล';
+  if (btn) { btn.disabled = true; btn.textContent = 'กำลังตรวจสอบและลบ...'; }
+  setCancelBillStatus('');
+
+  let sheetResultText = '';
+  try {
+    const bDate = b.fromSheet ? (b.dateStr || toLocalDateStr(b.paidAt)) : toLocalDateStr(b.paidAt);
+    if (webhookUrl) {
+      const res = await fetch(webhookUrl, {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'delete_bill',
+          billId: String(b.id),
+          date: bDate,
+          token: enteredToken
+        })
+      });
+      const json = await res.json();
+      if (!json || !json.ok) {
+        setCancelBillStatus((json && json.error) || 'รหัส API_TOKEN ไม่ถูกต้อง หรือลบข้อมูลบนชีทไม่สำเร็จ', true);
+        return;
+      }
+      const dB = Number(json.deletedBillRows) || 0;
+      const dS = Number(json.deletedSlipRows) || 0;
+      sheetResultText = ` (ลบในชีท: บิล ${dB} แถว, สลิป ${dS} แถว)`;
+    } else {
+      setCancelBillStatus('ยังไม่ได้เชื่อมต่อ Apps Script Webhook URL จึงไม่สามารถตรวจสอบ API_TOKEN หรือลบแถวในชีทได้', true);
+      return;
+    }
+
+    if (localIdx >= 0) {
+      const removed = appState.paidBills.splice(localIdx, 1)[0];
+      revertBillSalesFromStock(removed);
+      if (bDate === getTodayDateStr() && Array.isArray(removed.ticketNumbers) && removed.ticketNumbers.length) {
+        releaseTodayTickets(removed.ticketNumbers, bDate);
+      }
+    }
+    if (sheetIdx >= 0) {
+      sheetHistoryBills.splice(sheetIdx, 1);
+    }
+    saveState();
+    cancelTargetBillId = null;
+    currentPaidBillDetailId = null;
+    closeModal('modal-cancel-bill-token');
+    closeModal('modal-paid-bill-detail');
+    renderHeaderAndKPIs();
+    renderBillsList();
+    renderHistory();
+    showToast(`ยกเลิกบิล #${b.billNo || '-'} เรียบร้อย${sheetResultText}`);
+  } catch (err) {
+    setCancelBillStatus('เชื่อมต่อไม่สำเร็จ: ' + (err && err.message ? err.message : String(err)), true);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = oldText; }
+  }
+}
