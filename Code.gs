@@ -298,7 +298,7 @@ function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
 
 function sheetHasTimeCol_(sheet) {
   if (!sheet || sheet.getLastRow() < 1 || sheet.getLastColumn() < 3) return false;
-  return String(sheet.getRange(1, 3).getValue() || '').trim() === 'เวลา';
+  return String(sheet.getRange(1, 3).getValue() || '').replace(/\s+/g, '') === 'เวลา';
 }
 
 function recalcDailySummary_(ss, dateVal) {
@@ -636,11 +636,18 @@ function doPost(e) {
       const seenAllExpIds = {};
 
       if (expSheetRef && expSheetRef.getLastRow() > 1) {
+        const eLastCol = Math.max(6, expSheetRef.getLastColumn());
+        const eHeaders = expSheetRef.getRange(1, 1, 1, eLastCol).getValues()[0].map(function(h) { return String(h || '').replace(/\s+/g, ''); });
         const eOff = sheetHasTimeCol_(expSheetRef) ? 1 : 0;
-        const eRows = expSheetRef.getRange(2, 1, expSheetRef.getLastRow() - 1, 5 + eOff).getValues();
+        const amtIdxHeader = eHeaders.indexOf('จำนวนเงิน');
+        const dateIdxHeader = eHeaders.indexOf('วันที่จ่าย');
+        const amtIdx = amtIdxHeader !== -1 ? amtIdxHeader : (4 + eOff);
+        const dateIdx = dateIdxHeader !== -1 ? dateIdxHeader : 1;
+        const eRows = expSheetRef.getRange(2, 1, expSheetRef.getLastRow() - 1, Math.max(amtIdx + 1, dateIdx + 1)).getValues();
         eRows.forEach(function(er) {
           const eId = String(er[0] || '').trim();
-          const amt = Number(er[4 + eOff]) || 0;
+          const amtRaw = er[amtIdx];
+          const amt = typeof amtRaw === 'number' ? amtRaw : (Number(String(amtRaw || '').replace(/[฿,\s]/g, '')) || 0);
           if (!eId || !seenAllExpIds[eId]) {
             if (eId) {
               seenAllExpIds[eId] = true;
@@ -649,7 +656,7 @@ function doPost(e) {
             allExpenseCount += 1;
             allExpensesTotal += amt;
           }
-          if (normalizeDateKey_(er[1]) !== targetDate) return;
+          if (normalizeDateKey_(er[dateIdx]) !== targetDate) return;
           if (eId && seenExpIds[eId]) return;
           if (eId) {
             seenExpIds[eId] = true;
