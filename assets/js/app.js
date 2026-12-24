@@ -26,7 +26,8 @@ const DEFAULT_STATE = {
   expenses: [],
   closePondHistory: [],
   billCounter: 1,
-  lastExpenseAutoClearDate: ''
+  lastExpenseAutoClearDate: '',
+  ticketRegistry: {}
 };
 
 let appState = null;
@@ -1250,11 +1251,381 @@ function handlePaymentSlipSelected(target, event) {
 }
 
 // เปิดบิลใหม่
+// ===== ระบบเลขตั๋ว (00–99) และรูปมอบรางวัลกิจกรรม =====
+let newBillTickets = [];
+let weighFishTickets = [];
+let walkinOrderTickets = [];
+let activityHandoverImageDataUrl = '';
+let ticketPickerState = { mode: 'new_bill', selected: [], maxCount: 1 };
+
+function padTicket2(raw) {
+  const s = String(raw ?? '').trim().replace(/\D/g, '');
+  if (!s) return '';
+  const n = Number(s);
+  if (!Number.isInteger(n) || n < 0 || n > 99) return '';
+  return String(n).padStart(2, '0');
+}
+
+function normalizeTicketArray(arr) {
+  const seen = new Set();
+  const out = [];
+  (Array.isArray(arr) ? arr : []).forEach((x) => {
+    const t = padTicket2(x);
+    if (t && !seen.has(t)) { seen.add(t); out.push(t); }
+  });
+  return out.sort();
+}
+
+function formatTicketList(arr) {
+  return normalizeTicketArray(arr).join(', ');
+}
+
+function ensureTicketRegistry() {
+  if (!appState.ticketRegistry || typeof appState.ticketRegistry !== 'object' || Array.isArray(appState.ticketRegistry)) {
+    appState.ticketRegistry = {};
+  }
+  return appState.ticketRegistry;
+}
+
+function isBillOnDate(bill, dateStr) {
+  if (!bill) return false;
+  const openD = bill.openedAt ? toLocalDateStr(bill.openedAt) : '';
+  const paidD = bill.paidAt ? toLocalDateStr(bill.paidAt) : '';
+  return openD === dateStr || paidD === dateStr;
+}
+
+function findTodayTicketOwnerMap(dateStr = getTodayDateStr()) {
+  const map = new Map();
+  // Priority: active bills first, then today's paid bills (never pulls from other days)
+  (appState.paidBills || []).forEach((b) => {
+    if (!isBillOnDate(b, dateStr)) return;
+    normalizeTicketArray(b.ticketNumbers).forEach((t) => {
+      if (!map.has(t)) map.set(t, { bill: b, status: 'paid' });
+    });
+  });
+  (appState.activeBills || []).forEach((b) => {
+    if (!isBillOnDate(b, dateStr)) return;
+    normalizeTicketArray(b.ticketNumbers).forEach((t) => {
+      map.set(t, { bill: b, status: 'active' });
+    });
+  });
+  return map;
+}
+
+function findTodayUsedTicketSet(dateStr = getTodayDateStr()) {
+  const reg = ensureTicketRegistry();
+  const used = new Set(normalizeTicketArray(reg[dateStr] || []));
+  findTodayTicketOwnerMap(dateStr).forEach((_, t) => used.add(t));
+  return used;
+}
+
+function registerTodayTickets(tickets, dateStr = getTodayDateStr()) {
+  const clean = normalizeTicketArray(tickets);
+  if (clean.length === 0) return;
+  const reg = ensureTicketRegistry();
+  reg[dateStr] = normalizeTicketArray([...(reg[dateStr] || []), ...clean]);
+}
+
+function getNewBillTotalRodCount() {
+  return (appState.rodTypes || []).reduce((s, rt) => s + (Number(newBillRodDraft[rt.id]) || 0), 0);
+}
+
+function renderNewBillTicketSummary() {
+  const maxRods = getNewBillTotalRodCount();
+  if (newBillTickets.length > maxRods) {
+    newBillTickets = newBillTickets.slice(0, maxRods);
+  }
+  const labelEl = document.getElementById('nb-ticket-count-label');
+  const dispEl = document.getElementById('nb-ticket-display');
+  if (labelEl) labelEl.textContent = `${newBillTickets.length} / ${maxRods}`;
+  if (dispEl) {
+    dispEl.textContent = newBillTickets.length > 0 ? newBillTickets.map((t) => `#${t}`).join(', ') : 'ยังไม่ระบุ';
+  }
+}
+
+function renderWeighFishTicketSummary() {
+  const dispEl = document.getElementById('wf-ticket-display');
+  const bannerEl = document.getElementById('wf-ticket-match-banner');
+  if (dispEl) {
+    dispEl.textContent = weighFishTickets.length > 0 ? weighFishTickets.map((t) => `#${t}`).join(', ') : 'ยังไม่ระบุ';
+  }
+  if (!bannerEl) return;
+  if (weighFishTickets.length === 0) {
+    bannerEl.classList.add('hidden');
+    bannerEl.innerHTML = '';
+    return;
+  }
+  const owners = findTodayTicketOwnerMap(getTodayDateStr());
+  let matched = null;
+  for (const t of weighFishTickets) {
+    if (owners.has(t)) { matched = { ticket: t, ...owners.get(t) }; break; }
+  }
+  if (matched) {
+    const isPaid = matched.status === 'paid';
+    bannerEl.className = isPaid
+      ? 'rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-800'
+      : 'rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-bold text-emerald-800';
+    bannerEl.innerHTML = isPaid
+      ? `พบบิลปิดแล้ววันนี้ #${escapeHtml(matched.bill.billNo)} (${escapeHtml(matched.bill.customerName)}) จากตั๋ว #${matched.ticket} — จะเปิดบิลขึ้นมาใหม่และบวกยอดชั่งปลาออก`
+      : `พบบิลที่เปิดอยู่วันนี้ #${escapeHtml(matched.bill.billNo)} (${escapeHtml(matched.bill.customerName)}) จากตั๋ว #${matched.ticket} — จะเพิ่มยอดชั่งปลาเข้าในบิลนี้`;
+    bannerEl.classList.remove('hidden');
+  } else {
+    bannerEl.className = 'rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-semibold text-slate-600';
+    bannerEl.innerHTML = 'ไม่พบบิลวันนี้ที่ตรงกับเลขตั๋วนี้ — จะบันทึกเป็นรายการชั่งปลาออกปกติ';
+    bannerEl.classList.remove('hidden');
+  }
+}
+
+function renderWalkinOrderTicketSummary() {
+  const dispEl = document.getElementById('op-ticket-display');
+  const bannerEl = document.getElementById('op-ticket-match-banner');
+  if (dispEl) {
+    dispEl.textContent = walkinOrderTickets.length > 0 ? walkinOrderTickets.map((t) => `#${t}`).join(', ') : 'ยังไม่ระบุ';
+  }
+  if (!bannerEl) return;
+  if (walkinOrderTickets.length === 0) {
+    bannerEl.classList.add('hidden');
+    bannerEl.innerHTML = '';
+    return;
+  }
+  const owners = findTodayTicketOwnerMap(getTodayDateStr());
+  let matched = null;
+  for (const t of walkinOrderTickets) {
+    if (owners.has(t)) { matched = { ticket: t, ...owners.get(t) }; break; }
+  }
+  if (matched) {
+    const isPaid = matched.status === 'paid';
+    bannerEl.className = isPaid
+      ? 'rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-800'
+      : 'rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-bold text-emerald-800';
+    bannerEl.innerHTML = isPaid
+      ? `พบบิลปิดแล้ววันนี้ #${escapeHtml(matched.bill.billNo)} (${escapeHtml(matched.bill.customerName)}) จากตั๋ว #${matched.ticket} — จะเปิดบิลขึ้นมาใหม่และเพิ่มสินค้าเข้าในบิล`
+      : `พบบิลที่เปิดอยู่วันนี้ #${escapeHtml(matched.bill.billNo)} (${escapeHtml(matched.bill.customerName)}) จากตั๋ว #${matched.ticket} — จะเพิ่มสินค้าเข้าในบิลนี้`;
+    bannerEl.classList.remove('hidden');
+  } else {
+    bannerEl.className = 'rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-semibold text-slate-600';
+    bannerEl.innerHTML = 'ไม่พบบิลวันนี้ที่ตรงกับเลขตั๋วนี้ — จะบันทึกเป็นสินค้าไม่ระบุบิลปกติ';
+    bannerEl.classList.remove('hidden');
+  }
+}
+
+function openTicketPicker(mode) {
+  const titleEl = document.getElementById('tp-title');
+  const subEl = document.getElementById('tp-subtitle');
+  const legendEl = document.getElementById('tp-legend-secondary');
+  const today = getTodayDateStr();
+
+  if (mode === 'new_bill') {
+    const maxRods = getNewBillTotalRodCount();
+    if (maxRods <= 0) {
+      showToast('กรุณาเลือกจำนวนคันเบ็ดอย่างน้อย 1 คันก่อนเลือกเลขตั๋ว', 'error');
+      return;
+    }
+    ticketPickerState = { mode: 'new_bill', selected: [...newBillTickets], maxCount: maxRods };
+    if (titleEl) titleEl.textContent = 'เลือกเลขตั๋ว (เปิดบิลใหม่)';
+    if (subEl) subEl.textContent = `เลือกได้สูงสุด ${maxRods} ใบตามจำนวนคันเบ็ด • ล็อกเลขที่ใช้แล้ววันนี้`;
+    if (legendEl) legendEl.innerHTML = '<span class="w-3 h-3 rounded bg-slate-200 border border-slate-300 inline-block"></span> ใช้แล้ว (ล็อก)';
+  } else if (mode === 'weigh_fish' || mode === 'walkin_order') {
+    const isWalkinOrder = mode === 'walkin_order';
+    ticketPickerState = { mode, selected: [...(isWalkinOrder ? walkinOrderTickets : weighFishTickets)], maxCount: 20 };
+    if (titleEl) titleEl.textContent = isWalkinOrder ? 'เลือกเลขตั๋ว (สินค้าไม่ระบุบิลวันนี้)' : 'เลือกเลขตั๋ว (ชั่งปลาออกวันนี้)';
+    if (subEl) subEl.textContent = 'ไฮไลต์เฉพาะบิลของวันนี้เท่านั้น — เลือกตั๋วบิลที่ปิดแล้วเพื่อดึงมาเปิดใหม่';
+    if (legendEl) legendEl.innerHTML = '<span class="w-3 h-3 rounded bg-amber-100 border border-amber-400 inline-block"></span> บิลวันนี้';
+  } else {
+    const curVal = padTicket2(document.getElementById('ab-ticket-no')?.value || '');
+    ticketPickerState = { mode: 'activity_bill', selected: curVal ? [curVal] : [], maxCount: 1 };
+    if (titleEl) titleEl.textContent = 'เลือกเลขตั๋ว (กิจกรรม / รางวัล)';
+    if (subEl) subEl.textContent = `เลือกได้ 1 ใบ (ไม่ล็อกเลขที่เคยรับรางวัลวันนี้ • ${today})`;
+    if (legendEl) legendEl.innerHTML = '<span class="w-3 h-3 rounded bg-fuchsia-100 border border-fuchsia-300 inline-block"></span> เคยรับรางวัล';
+  }
+  renderTicketPickerGrid();
+  openModal('modal-ticket-picker');
+}
+
+function renderTicketPickerGrid() {
+  const grid = document.getElementById('tp-grid');
+  if (!grid) return;
+  const today = getTodayDateStr();
+  const mode = ticketPickerState.mode;
+  const selectedSet = new Set(ticketPickerState.selected);
+  const usedSet = findTodayUsedTicketSet(today);
+  const ownerMap = findTodayTicketOwnerMap(today);
+
+  let html = '';
+  for (let i = 0; i <= 99; i++) {
+    const num = String(i).padStart(2, '0');
+    const isSelected = selectedSet.has(num);
+    let cls = 'bg-white border-slate-200 text-slate-700 hover:bg-emerald-50 hover:border-emerald-300 cursor-pointer';
+    let disabledAttr = '';
+    let badge = '';
+
+    if (mode === 'new_bill') {
+      const isLocked = usedSet.has(num) && !isSelected;
+      if (isSelected) {
+        cls = 'bg-emerald-600 border-emerald-700 text-white shadow-sm cursor-pointer';
+      } else if (isLocked) {
+        cls = 'bg-slate-200 border-slate-300 text-slate-400 cursor-not-allowed opacity-70';
+        disabledAttr = 'disabled';
+      }
+    } else if (mode === 'weigh_fish' || mode === 'walkin_order') {
+      const owner = ownerMap.get(num);
+      if (isSelected) {
+        cls = 'bg-emerald-600 border-emerald-700 text-white shadow-sm cursor-pointer';
+      } else if (owner) {
+        cls = owner.status === 'paid'
+          ? 'bg-amber-100 border-amber-400 text-amber-900 hover:bg-amber-200 cursor-pointer'
+          : 'bg-sky-100 border-sky-400 text-sky-900 hover:bg-sky-200 cursor-pointer';
+        badge = owner.status === 'paid'
+          ? '<span class="block text-[8px] leading-none font-bold text-amber-700">ปิดแล้ว</span>'
+          : '<span class="block text-[8px] leading-none font-bold text-sky-700">เปิดอยู่</span>';
+      }
+    } else {
+      const claims = typeof getTicketClaimCount === 'function' ? getTicketClaimCount(today, num) : 0;
+      if (isSelected) {
+        cls = 'bg-emerald-600 border-emerald-700 text-white shadow-sm cursor-pointer';
+      } else if (claims > 0) {
+        cls = 'bg-fuchsia-50 border-fuchsia-300 text-fuchsia-800 hover:bg-fuchsia-100 cursor-pointer';
+        badge = `<span class="block text-[8px] leading-none font-bold text-fuchsia-600">${claims}x</span>`;
+      }
+    }
+
+    html += `<button type="button" ${disabledAttr} onclick="toggleTicketPickerNumber('${num}')" class="h-10 rounded-lg border text-xs font-extrabold tabular-nums flex flex-col items-center justify-center transition ${cls}">${num}${badge}</button>`;
+  }
+  grid.innerHTML = html;
+}
+
+function toggleTicketPickerNumber(num) {
+  const clean = padTicket2(num);
+  if (!clean) return;
+  const { mode, maxCount } = ticketPickerState;
+  const idx = ticketPickerState.selected.indexOf(clean);
+  if (idx >= 0) {
+    ticketPickerState.selected.splice(idx, 1);
+  } else {
+    if (mode === 'new_bill' && findTodayUsedTicketSet(getTodayDateStr()).has(clean)) {
+      showToast(`เลขตั๋ว #${clean} ถูกใช้งานไปแล้วในวันนี้`, 'error');
+      return;
+    }
+    if (mode === 'activity_bill') {
+      ticketPickerState.selected = [clean];
+    } else if (ticketPickerState.selected.length >= maxCount) {
+      showToast(`เลือกได้สูงสุด ${maxCount} ใบ`, 'error');
+      return;
+    } else {
+      ticketPickerState.selected.push(clean);
+      ticketPickerState.selected.sort();
+    }
+  }
+  renderTicketPickerGrid();
+}
+
+function clearTicketPickerSelection() {
+  ticketPickerState.selected = [];
+  renderTicketPickerGrid();
+}
+
+function applyTicketPickerSelection() {
+  const { mode, selected } = ticketPickerState;
+  if (mode === 'new_bill') {
+    newBillTickets = normalizeTicketArray(selected);
+    renderNewBillTicketSummary();
+  } else if (mode === 'weigh_fish') {
+    weighFishTickets = normalizeTicketArray(selected);
+    renderWeighFishTicketSummary();
+  } else if (mode === 'walkin_order') {
+    walkinOrderTickets = normalizeTicketArray(selected);
+    renderWalkinOrderTicketSummary();
+  } else {
+    const tInput = document.getElementById('ab-ticket-no');
+    if (tInput) tInput.value = selected[0] || '';
+    if (typeof onActivityTicketInput === 'function') onActivityTicketInput();
+  }
+  closeModal('modal-ticket-picker');
+}
+
+function confirmEmergencyResetTickets() {
+  const today = getTodayDateStr();
+  openConfirmDialog(
+    'รีเซ็ตเลขตั๋ววันนี้ (ฉุกเฉิน)',
+    `ยืนยันล้างสถานะการล็อกเลขตั๋ว (00–99) ของวันที่ ${today} ทั้งหมด? ใช้เมื่อจำเป็นเท่านั้น (บิลเดิมยังอยู่ครบ)`,
+    () => {
+      const reg = ensureTicketRegistry();
+      reg[today] = [];
+      (appState.activeBills || []).forEach((b) => { if (isBillOnDate(b, today)) b.ticketNumbers = []; });
+      (appState.paidBills || []).forEach((b) => { if (isBillOnDate(b, today)) b.ticketNumbers = []; });
+      newBillTickets = [];
+      weighFishTickets = [];
+      walkinOrderTickets = [];
+      if (ticketPickerState) ticketPickerState.selected = [];
+      saveState();
+      renderNewBillTicketSummary();
+      renderWeighFishTicketSummary();
+      renderWalkinOrderTicketSummary();
+      renderTicketPickerGrid();
+      showToast(`รีเซ็ตเลขตั๋ววันที่ ${today} เรียบร้อยแล้ว`);
+    },
+    'ยืนยันรีเซ็ต',
+    true
+  );
+}
+
+function renderActivityHandoverPreview() {
+  const wrap = document.getElementById('ab-handover-preview-wrap');
+  const img = document.getElementById('ab-handover-preview');
+  const status = document.getElementById('ab-handover-status');
+  if (wrap && img) {
+    if (activityHandoverImageDataUrl) {
+      img.src = activityHandoverImageDataUrl;
+      wrap.classList.remove('hidden');
+      if (status) status.textContent = 'แนบรูปแล้ว (จะอัปโหลดเข้า Drive ตอนปิดบ่อ)';
+    } else {
+      img.removeAttribute('src');
+      wrap.classList.add('hidden');
+      if (status) status.textContent = 'ยังไม่ได้แนบรูป';
+    }
+  }
+}
+
+function handleActivityHandoverFile(event) {
+  const file = event?.target?.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 1000;
+      let w = img.width;
+      let h = img.height;
+      if (w > maxDim || h > maxDim) {
+        if (w >= h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+        else { w = Math.round((w * maxDim) / h); h = maxDim; }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+      activityHandoverImageDataUrl = canvas.toDataURL('image/jpeg', 0.72);
+      renderActivityHandoverPreview();
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function clearActivityHandoverImage() {
+  activityHandoverImageDataUrl = '';
+  const fInput = document.getElementById('ab-handover-file');
+  if (fInput) fInput.value = '';
+  renderActivityHandoverPreview();
+}
+
 function openNewBillModal() {
   document.getElementById('nb-customer-name').value = '';
   document.getElementById('nb-spot').value = '';
   newBillRodDraft = {};
   newBillOrderCart = [];
+  newBillTickets = [];
   if (appState.rodTypes[0]) newBillRodDraft[appState.rodTypes[0].id] = 1;
   const searchEl = document.getElementById('nb-product-search');
   if (searchEl) searchEl.value = '';
@@ -1263,6 +1634,7 @@ function openNewBillModal() {
   renderNewBillProducts();
   renderNewBillCart();
   renderNewBillRods();
+  renderNewBillTicketSummary();
   openModal('modal-new-bill');
 }
 
@@ -1439,6 +1811,7 @@ function updateNewBillSummary() {
     ordersWrap.classList.toggle('hidden', totalOrdersQty <= 0);
   }
   document.getElementById('nb-total-amount').textContent = formatCurrency(round2(totalAmt + orderAmt));
+  renderNewBillTicketSummary();
 }
 
 function createNewBill() {
@@ -1447,6 +1820,18 @@ function createNewBill() {
     .filter((r) => r.qty > 0);
   if (rods.length === 0) {
     showToast('กรุณาเลือกจำนวนคันเบ็ดอย่างน้อย 1 คัน', 'error');
+    return;
+  }
+  const totalRodQty = rods.reduce((s, r) => s + r.qty, 0);
+  const selectedTickets = normalizeTicketArray(newBillTickets);
+  if (selectedTickets.length > totalRodQty) {
+    showToast(`เลือกเลขตั๋วได้สูงสุด ${totalRodQty} ใบตามจำนวนคันเบ็ด`, 'error');
+    return;
+  }
+  const usedToday = findTodayUsedTicketSet(getTodayDateStr());
+  const dupTickets = selectedTickets.filter((t) => usedToday.has(t));
+  if (dupTickets.length > 0) {
+    showToast(`เลขตั๋ว #${dupTickets.join(', #')} ถูกใช้ไปแล้วในวันนี้ กรุณาเลือกใหม่`, 'error');
     return;
   }
   const customerNameInput = (document.getElementById('nb-customer-name').value || '').trim();
@@ -1492,12 +1877,15 @@ function createNewBill() {
             ...payment
           }
         ],
+        ticketNumbers: [...selectedTickets],
         fishWeightKg: 0,
         fishPricePerKg: appState.settings.fishPricePerKg,
         fishCostPerKg: appState.settings.fishCostPerKg ?? 0,
         freeFishKgPerRod: appState.settings.freeFishKgPerRod,
         discount: 0
       };
+      registerTodayTickets(selectedTickets);
+      newBillTickets = [];
       newBillOrderCart = [];
       appState.activeBills.unshift(bill);
       selectedBillId = bill.id;
@@ -1530,6 +1918,7 @@ function openWalkinProductModal(mode = 'instant') {
   orderPickerMode = 'walkin';
   orderPickerBillId = null;
   orderPickerCart = [];
+  walkinOrderTickets = [];
   walkinCashEdited = false;
   document.getElementById('op-title').textContent = 'บันทึกสินค้าไม่ระบุบิล';
   document.getElementById('op-subtitle').textContent = 'สำหรับลูกค้าที่ยังไม่ทราบบิลหรือซื้อหน้าร้าน';
@@ -1537,6 +1926,7 @@ function openWalkinProductModal(mode = 'instant') {
   document.getElementById('op-walkin-note').value = '';
   document.getElementById('op-walkin-discount').value = '0';
   document.getElementById('op-walkin-cash').value = '0';
+  renderWalkinOrderTicketSummary();
   setWalkinSaveMode(mode);
   prepareOrderPicker();
   openModal('modal-order-picker');
@@ -1874,8 +2264,10 @@ function openWeighFishModal() {
   const wfCatEl = document.getElementById('wf-product-category');
   if (wfCatEl) wfCatEl.innerHTML = `<option value="all">ทุกหมวดหมู่</option>` + (appState.categories || []).map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
   weighFishCart = [];
+  weighFishTickets = [];
   renderWeighFishProducts();
   renderWeighFishCart();
+  renderWeighFishTicketSummary();
   updateWeighFishPreview();
   openModal('modal-weigh-fish');
 }
@@ -1917,6 +2309,57 @@ function submitWeighFish(mode = 'instant') {
     paid: false
   }));
   const note = (document.getElementById('wf-note')?.value || '').trim();
+  const wfSelectedTickets = normalizeTicketArray(weighFishTickets);
+  if (wfSelectedTickets.length > 0) {
+    const todayStr = getTodayDateStr();
+    const ownerMap = findTodayTicketOwnerMap(todayStr);
+    let matched = null;
+    for (const t of wfSelectedTickets) {
+      if (ownerMap.has(t)) { matched = { ticket: t, ...ownerMap.get(t) }; break; }
+    }
+    if (matched) {
+      let targetBill = matched.bill;
+      let reopened = false;
+      if (matched.status === 'paid') {
+        const pIdx = appState.paidBills.findIndex((b) => b.id === targetBill.id);
+        if (pIdx >= 0) {
+          targetBill = appState.paidBills.splice(pIdx, 1)[0];
+          // Preserve paymentLogs so already-paid items stay marked paid
+          if (!Array.isArray(targetBill.paymentLogs)) targetBill.paymentLogs = [];
+          delete targetBill.paidAt;
+          targetBill.reopenedAt = new Date().toISOString();
+          appState.activeBills.unshift(targetBill);
+          reopened = true;
+        }
+      }
+      targetBill.fishWeightKg = round2((Number(targetBill.fishWeightKg) || 0) + fc.fishWeightKg);
+      if (fc.disc > 0) targetBill.discount = round2((Number(targetBill.discount) || 0) + fc.disc);
+      if (ordersSnapshot.length > 0) {
+        if (!Array.isArray(targetBill.orders)) targetBill.orders = [];
+        ordersSnapshot.forEach((o) => targetBill.orders.push({ ...o, paidQty: 0, paid: false }));
+      }
+      targetBill.ticketNumbers = normalizeTicketArray([...(targetBill.ticketNumbers || []), ...wfSelectedTickets]);
+      registerTodayTickets(wfSelectedTickets, todayStr);
+      if (targetBill.fishCostPerKg === undefined) targetBill.fishCostPerKg = appState.settings.fishCostPerKg ?? 0;
+      if (targetBill.fishPricePerKg === undefined) targetBill.fishPricePerKg = appState.settings.fishPricePerKg;
+      if (targetBill.freeFishKgPerRod === undefined) targetBill.freeFishKgPerRod = appState.settings.freeFishKgPerRod;
+      selectedBillId = targetBill.id;
+      weighFishCart = [];
+      weighFishTickets = [];
+      saveState();
+      closeModal('modal-weigh-fish');
+      renderHeaderAndKPIs();
+      renderHistory();
+      setBillFilter('all');
+      switchTab('bills');
+      showToast(
+        reopened
+          ? `เปิดบิล #${targetBill.billNo} ขึ้นมาใหม่ (ตั๋ว #${matched.ticket}) และเพิ่มปลา ${formatKg(fc.fishWeightKg)} กก. เรียบร้อย`
+          : `เพิ่มปลา ${formatKg(fc.fishWeightKg)} กก. เข้าบิล #${targetBill.billNo} (ตั๋ว #${matched.ticket}) เรียบร้อย`
+      );
+      return;
+    }
+  }
   if (mode === 'pending') {
     const billNo = String(appState.billCounter || 1).padStart(3, '0');
     appState.billCounter = (appState.billCounter || 1) + 1;
@@ -1933,13 +2376,16 @@ function submitWeighFish(mode = 'instant') {
       fishOnlyRodCount: fc.fishOnlyRodCount,
       orders: ordersSnapshot,
       paymentLogs: [],
+      ticketNumbers: [...wfSelectedTickets],
       fishWeightKg: fc.fishWeightKg,
       discount: fc.disc
     };
+    registerTodayTickets(wfSelectedTickets);
     appState.activeBills.unshift(pendingBill);
     selectedBillId = pendingBill.id;
     if (billFilter === 'rods-only' || billFilter === 'with-orders') billFilter = 'all';
     weighFishCart = [];
+    weighFishTickets = [];
     saveState();
     closeModal('modal-weigh-fish');
     renderHeaderAndKPIs();
@@ -2019,6 +2465,7 @@ function submitWeighFish(mode = 'instant') {
         rods: [],
         fishOnlyRodCount: fc.fishOnlyRodCount,
         orders: paidOrders,
+        ticketNumbers: [...wfSelectedTickets],
         fishWeightKg: fc.fishWeightKg,
         fishPricePerKg: fc.fishPricePerKg,
         fishCostPerKg: appState.settings.fishCostPerKg ?? 0,
@@ -2038,7 +2485,9 @@ function submitWeighFish(mode = 'instant') {
       if (paidOrders.length > 0 && typeof applyBillSalesToStock === 'function') {
         applyBillSalesToStock(paidFish);
       }
+      registerTodayTickets(wfSelectedTickets);
       weighFishCart = [];
+      weighFishTickets = [];
       saveState();
       closeModal('modal-weigh-fish');
       renderHeaderAndKPIs();
@@ -2119,6 +2568,60 @@ function submitOrderPicker() {
   }
 
   const note = (document.getElementById('op-walkin-note').value || '').trim();
+  const opSelectedTickets = normalizeTicketArray(walkinOrderTickets);
+  if (opSelectedTickets.length > 0) {
+    const todayStr = getTodayDateStr();
+    const ownerMap = findTodayTicketOwnerMap(todayStr);
+    let matched = null;
+    for (const t of opSelectedTickets) {
+      if (ownerMap.has(t)) { matched = { ticket: t, ...ownerMap.get(t) }; break; }
+    }
+    if (matched) {
+      let targetBill = matched.bill;
+      let reopened = false;
+      if (matched.status === 'paid') {
+        const pIdx = appState.paidBills.findIndex((b) => b.id === targetBill.id);
+        if (pIdx >= 0) {
+          targetBill = appState.paidBills.splice(pIdx, 1)[0];
+          if (!Array.isArray(targetBill.paymentLogs)) targetBill.paymentLogs = [];
+          delete targetBill.paidAt;
+          targetBill.reopenedAt = new Date().toISOString();
+          appState.activeBills.unshift(targetBill);
+          reopened = true;
+        }
+      }
+      targetBill.orders = targetBill.orders || [];
+      orderPickerCart.forEach((item) => {
+        const addQty = Number(item.qty) || 0;
+        const ex = item.productId ? targetBill.orders.find((o) => o.productId === item.productId) : null;
+        if (ex) {
+          ex.qty = (Number(ex.qty) || 0) + addQty;
+          ex.paid = false;
+        } else {
+          targetBill.orders.push({ ...item, paidQty: 0, paid: false });
+        }
+      });
+      const discAdd = walkinSaveMode === 'instant' ? Math.max(0, Number(document.getElementById('op-walkin-discount')?.value) || 0) : 0;
+      if (discAdd > 0) targetBill.discount = round2((Number(targetBill.discount) || 0) + discAdd);
+      targetBill.ticketNumbers = normalizeTicketArray([...(targetBill.ticketNumbers || []), ...opSelectedTickets]);
+      registerTodayTickets(opSelectedTickets, todayStr);
+      selectedBillId = targetBill.id;
+      walkinOrderTickets = [];
+      saveState();
+      closeModal('modal-order-picker');
+      renderHeaderAndKPIs();
+      renderHistory();
+      setBillFilter('all');
+      switchTab('bills');
+      const totalQty = orderPickerCart.reduce((s, i) => s + (Number(i.qty) || 0), 0);
+      showToast(
+        reopened
+          ? `เปิดบิล #${targetBill.billNo} ขึ้นมาใหม่ (ตั๋ว #${matched.ticket}) และเพิ่มสินค้า ${totalQty} ชิ้นเรียบร้อย`
+          : `เพิ่มสินค้า ${totalQty} ชิ้นเข้าบิล #${targetBill.billNo} (ตั๋ว #${matched.ticket}) เรียบร้อย`
+      );
+      return;
+    }
+  }
   if (walkinSaveMode === 'pending') {
     const billNo = String(appState.billCounter || 1).padStart(3, '0');
     appState.billCounter = (appState.billCounter || 1) + 1;
@@ -2132,9 +2635,12 @@ function submitOrderPicker() {
       openedAt: new Date().toISOString(),
       rods: [],
       orders: orderPickerCart.map((i) => ({ ...i })),
+      ticketNumbers: [...opSelectedTickets],
       fishWeightKg: 0,
       discount: 0
     };
+    registerTodayTickets(opSelectedTickets);
+    walkinOrderTickets = [];
     appState.activeBills.unshift(pendingBill);
     selectedBillId = pendingBill.id;
     if (billFilter === 'rods-only') billFilter = 'all';
@@ -2180,9 +2686,12 @@ function submitOrderPicker() {
             rods: [],
             orders: cartSnapshot.map((i) => ({ ...i, paidQty: 0, paid: false })),
             paymentLogs: [],
+            ticketNumbers: [...opSelectedTickets],
             fishWeightKg: 0,
             discount: disc
           };
+          registerTodayTickets(opSelectedTickets);
+          walkinOrderTickets = [];
           appState.activeBills.unshift(pendingBill);
           selectedBillId = pendingBill.id;
           if (billFilter === 'rods-only') billFilter = 'all';
@@ -2203,6 +2712,7 @@ function submitOrderPicker() {
           isWalkin: true,
           rods: [],
           orders: cartSnapshot.map((i) => ({ ...i, paidQty: Number(i.qty) || 0, paid: true })),
+          ticketNumbers: [...opSelectedTickets],
           fishWeightKg: 0,
           rodTotal: 0,
           orderTotal: subtotal,
@@ -2218,6 +2728,8 @@ function submitOrderPicker() {
         };
         appState.paidBills.unshift(paidWalkin);
         if (typeof applyBillSalesToStock === 'function') applyBillSalesToStock(paidWalkin);
+        registerTodayTickets(opSelectedTickets);
+        walkinOrderTickets = [];
         saveState();
         closeModal('modal-order-picker');
         renderHeaderAndKPIs();
@@ -3315,6 +3827,7 @@ function getClosePondPayload(dateStr) {
       change: Number(b.change) || 0,
       receiptImageUrl: sanitizeDriveImageUrl(b.receiptImageUrl || ''),
       slipImageUrl: bd.slipUrls[bd.slipUrls.length - 1] || '',
+      ticketNumbersText: formatTicketList(b.ticketNumbers || []),
       slipImageUrls: bd.slipUrls,
       paymentRounds: bd.rounds.map((r) => ({ ...r, time: r.paidAt ? formatTimeTH(r.paidAt) : (b.paidAt ? formatTimeTH(b.paidAt) : '') }))
     };
@@ -3353,6 +3866,7 @@ function getClosePondPayload(dateStr) {
         note: String(l.note || ''),
         paymentMethod: cashAmt > 0 ? paymentMethodLabel(l.paymentMethod || 'cash') : '',
         receiptImageUrl: String(l.receiptImageUrl || ''),
+        handoverImageUrl: String(l.handoverImageUrl || ''),
         expenseId: String(l.expenseId || '')
       };
     });
@@ -3534,6 +4048,17 @@ async function handleClosePondSendClick() {
         else failedReceiptCount += 1;
       }
     }
+    const dayActs = (appState.activityLogs || []).filter((l) => String(l.date || '') === dateStr);
+    for (let i = 0; i < dayActs.length; i++) {
+      const act = dayActs[i];
+      if (act && typeof act.handoverImageUrl === 'string' && act.handoverImageUrl.startsWith('data:image/')) {
+        const safeActId = String(act.id || ('act_' + Date.now())).replace(/[^a-zA-Z0-9_-]/g, '');
+        try {
+          const up = await uploadImageDataUrlToDrive(act.handoverImageUrl, `${safeActId}_prize.jpg`, 'มอบรางวัล_บ่อตกปลาสาย4');
+          if (up && up.imageUrl) { act.handoverImageUrl = up.imageUrl; generatedAny = true; }
+        } catch (err) { console.warn('Handover photo upload failed:', err); }
+      }
+    }
     if (generatedAny) saveState(true);
     setClosePondProgress(80, 'กำลังส่งข้อมูลเข้า Google Sheet...');
     const finalPayload = getClosePondPayload(dateStr);
@@ -3566,6 +4091,8 @@ async function handleClosePondSendClick() {
       });
       appState.stockRolloverDate = getTodayDateStr();
     }
+    const tReg = ensureTicketRegistry();
+    tReg[dateStr] = [];
     saveState();
     renderHeaderAndKPIs();
     renderHistory();
@@ -3718,7 +4245,8 @@ function appendDailyActivitySnapshot_(ss, dateVal, activityItems) {
   const headers = [
     'รหัสบิลกิจกรรม', 'วันที่', 'เวลา', 'เลขบิล', 'เลขตั๋ว', 'รอบที่',
     'กิจกรรม', 'บิลที่ผูก', 'ผู้รับ/ซุ้ม', 'ประเภท', 'รายการของแจก',
-    'เงินรางวัล', 'ต้นทุนรวม', 'สถานะ', 'หมายเหตุ', 'ลิงก์ใบเสร็จ', 'ตัวอย่างใบเสร็จ'
+    'เงินรางวัล', 'ต้นทุนรวม', 'สถานะ', 'หมายเหตุ', 'ลิงก์ใบเสร็จ', 'ตัวอย่างใบเสร็จ',
+    'ลิงก์รูปมอบรางวัล', 'ตัวอย่างรูปมอบรางวัล'
   ];
   const colCount = headers.length;
   if (actSheet.getLastRow() === 0 || actSheet.getRange(1, 1).getValue() !== 'รหัสบิลกิจกรรม' || actSheet.getLastColumn() < colCount) {
@@ -3727,18 +4255,21 @@ function appendDailyActivitySnapshot_(ss, dateVal, activityItems) {
       .setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
     actSheet.setRowHeight(1, 38);
     actSheet.setFrozenRows(1);
-    const widths = [165, 100, 75, 145, 78, 70, 150, 95, 140, 105, 220, 105, 105, 105, 180, 175, 110];
+    const widths = [165, 100, 75, 145, 78, 70, 150, 95, 140, 105, 220, 105, 105, 105, 180, 175, 110, 175, 110];
     widths.forEach(function(w, i) { actSheet.setColumnWidth(i + 1, w); });
   }
 
   // Keep existing receipt links by actId before replacing same-day rows
   const existingReceiptById = {};
+  const existingHandoverById = {};
   if (actSheet.getLastRow() > 1) {
     const existingAll = actSheet.getRange(2, 1, actSheet.getLastRow() - 1, colCount).getValues();
     for (let r = existingAll.length - 1; r >= 0; r--) {
       const exId = String(existingAll[r][0] || '').trim();
       const exLink = String(existingAll[r][15] || '').trim();
+      const exHandover = String(existingAll[r][17] || '').trim();
       if (exId && exLink) existingReceiptById[exId] = exLink;
+      if (exId && exHandover) existingHandoverById[exId] = exHandover;
       if (normalizeDateKey_(existingAll[r][1]) === dKey) {
         actSheet.deleteRow(r + 2);
       }
@@ -3770,6 +4301,17 @@ function appendDailyActivitySnapshot_(ss, dateVal, activityItems) {
       receiptLink = toDriveThumbnailUrl_(incomingUrl);
     }
     const receiptFormula = receiptLink ? ('=IMAGE(P' + r + ')') : '';
+    let handoverLink = existingHandoverById[actId] || '';
+    const incomingHandover = String(it.handoverImageUrl || '').trim();
+    if (incomingHandover.indexOf('data:image/') === 0) {
+      try {
+        const upPrize = uploadBase64Image_(incomingHandover, 'image/jpeg', safeActFile + '_prize.jpg', 'มอบรางวัล_บ่อตกปลาสาย4');
+        if (upPrize && upPrize.imageUrl) handoverLink = upPrize.imageUrl;
+      } catch (upPrizeErr) {}
+    } else if (incomingHandover && (incomingHandover.indexOf('http://') === 0 || incomingHandover.indexOf('https://') === 0)) {
+      handoverLink = toDriveThumbnailUrl_(incomingHandover);
+    }
+    const handoverFormula = handoverLink ? ('=IMAGE(R' + r + ')') : '';
     const itemsText = String(it.itemsText || it.itemName || '').trim();
     const billNoText = String(it.actBillNo || it.billNo || actId).trim();
     const linkedBillText = String(it.linkedBillNo || it.linkedBill || '').trim();
@@ -3795,7 +4337,9 @@ function appendDailyActivitySnapshot_(ss, dateVal, activityItems) {
       statusText,
       safeCell_(finalNote),
       receiptLink,
-      receiptFormula
+      receiptFormula,
+      handoverLink,
+      handoverFormula
     ];
   });
 
@@ -4741,8 +5285,8 @@ function doPost(e) {
       const bHasTime = billsSheet.getLastRow() === 0 || sheetHasTimeCol_(billsSheet);
       const bOff = bHasTime ? 1 : 0;
       const billsHeaders = bHasTime
-        ? ['รหัสบิล', 'วันที่', 'เวลา', 'เลขบิล', 'ลูกค้า', 'ซุ้ม', 'ประเภท', 'คันเบ็ด', 'สินค้า', 'ปลา(กก.)', 'ค่าปลา', 'ส่วนลด', 'ยอดสุทธิ', 'ต้นทุนสินค้า', 'กำไร(หักต้นทุน)', 'ช่องทาง', 'รับเงิน', 'เงินทอน', 'ลิงก์รูปใบเสร็จ', 'ตัวอย่างรูปใบเสร็จ']
-        : ['รหัสบิล', 'วันที่', 'เลขบิล', 'ลูกค้า', 'ซุ้ม', 'ประเภท', 'คันเบ็ด', 'สินค้า', 'ปลา(กก.)', 'ค่าปลา', 'ส่วนลด', 'ยอดสุทธิ', 'ต้นทุนสินค้า', 'กำไร(หักต้นทุน)', 'ช่องทาง', 'รับเงิน', 'เงินทอน', 'ลิงก์รูปใบเสร็จ', 'ตัวอย่างรูปใบเสร็จ'];
+        ? ['รหัสบิล', 'วันที่', 'เวลา', 'เลขบิล', 'ลูกค้า', 'ซุ้ม', 'ประเภท', 'คันเบ็ด', 'สินค้า', 'ปลา(กก.)', 'ค่าปลา', 'ส่วนลด', 'ยอดสุทธิ', 'ต้นทุนสินค้า', 'กำไร(หักต้นทุน)', 'ช่องทาง', 'รับเงิน', 'เงินทอน', 'ลิงก์รูปใบเสร็จ', 'ตัวอย่างรูปใบเสร็จ', 'เลขตั๋ว']
+        : ['รหัสบิล', 'วันที่', 'เลขบิล', 'ลูกค้า', 'ซุ้ม', 'ประเภท', 'คันเบ็ด', 'สินค้า', 'ปลา(กก.)', 'ค่าปลา', 'ส่วนลด', 'ยอดสุทธิ', 'ต้นทุนสินค้า', 'กำไร(หักต้นทุน)', 'ช่องทาง', 'รับเงิน', 'เงินทอน', 'ลิงก์รูปใบเสร็จ', 'ตัวอย่างรูปใบเสร็จ', 'เลขตั๋ว'];
       if (billsSheet.getLastRow() === 0) {
         billsSheet.appendRow(billsHeaders);
       } else {
@@ -4802,30 +5346,36 @@ function doPost(e) {
         const receiptLink = resolveImageLink_(b.receiptImageUrl || '', 'ใบเสร็จ_บ่อตกปลาสาย4', safeBId + '.jpg');
         const rColLetter = bHasTime ? 'S' : 'R';
 
+        const ticketStr = String(b.ticketNumbersText || (Array.isArray(b.ticketNumbers) ? b.ticketNumbers.join(', ') : '') || '').trim();
+        const ticketColIdx = 20 + bOff;
         if (!existingBillRowMap[bId]) {
           const nextBillRow = billsSheet.getLastRow() + 1;
           const receiptFormula = receiptLink ? ('=IMAGE(' + rColLetter + nextBillRow + ')') : '';
           const bRow = bHasTime
-            ? [safeCell_(bId), bDate, safeCell_(bTime), safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(b.spot), safeCell_(b.type), safeCell_(b.rodsText), safeCell_(b.ordersText), b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, safeCell_(b.paymentMethod), totalReceived, b.change || 0, receiptLink, receiptFormula]
-            : [safeCell_(bId), bDate, safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(b.spot), safeCell_(b.type), safeCell_(b.rodsText), safeCell_(b.ordersText), b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, safeCell_(b.paymentMethod), totalReceived, b.change || 0, receiptLink, receiptFormula];
+            ? [safeCell_(bId), bDate, safeCell_(bTime), safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(b.spot), safeCell_(b.type), safeCell_(b.rodsText), safeCell_(b.ordersText), b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, safeCell_(b.paymentMethod), totalReceived, b.change || 0, receiptLink, receiptFormula, safeCell_(ticketStr)]
+            : [safeCell_(bId), bDate, safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(b.spot), safeCell_(b.type), safeCell_(b.rodsText), safeCell_(b.ordersText), b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, safeCell_(b.paymentMethod), totalReceived, b.change || 0, receiptLink, receiptFormula, safeCell_(ticketStr)];
           billsSheet.appendRow(bRow);
           billsSheet.getRange(nextBillRow, 2).setNumberFormat('@');
           if (bHasTime) billsSheet.getRange(nextBillRow, 3).setNumberFormat('@');
+          billsSheet.getRange(nextBillRow, ticketColIdx).setNumberFormat('@');
           if (receiptLink) receiptsLinked += 1;
           existingBillRowMap[bId] = { rowNum: nextBillRow, receiptLink: receiptLink, paidCol: totalReceived };
         } else {
           const ex = existingBillRowMap[bId];
-          if (!ex.receiptLink && receiptLink) {
-            billsSheet.getRange(ex.rowNum, 18 + bOff, 1, 2).setValues([[receiptLink, '=IMAGE(' + rColLetter + ex.rowNum + ')']]);
-            ex.receiptLink = receiptLink;
-            receiptsLinked += 1;
-          } else if (ex.receiptLink) {
+          const finalReceiptLink = receiptLink || ex.receiptLink || '';
+          const finalReceiptFormula = finalReceiptLink ? ('=IMAGE(' + rColLetter + ex.rowNum + ')') : '';
+          const updRow = bHasTime
+            ? [safeCell_(bId), bDate, safeCell_(bTime), safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(b.spot), safeCell_(b.type), safeCell_(b.rodsText), safeCell_(b.ordersText), b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, safeCell_(b.paymentMethod), totalReceived, b.change || 0, finalReceiptLink, finalReceiptFormula, safeCell_(ticketStr)]
+            : [safeCell_(bId), bDate, safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(b.spot), safeCell_(b.type), safeCell_(b.rodsText), safeCell_(b.ordersText), b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, safeCell_(b.paymentMethod), totalReceived, b.change || 0, finalReceiptLink, finalReceiptFormula, safeCell_(ticketStr)];
+          billsSheet.getRange(ex.rowNum, 1, 1, updRow.length).setValues([updRow]);
+          billsSheet.getRange(ex.rowNum, 2).setNumberFormat('@');
+          if (bHasTime) billsSheet.getRange(ex.rowNum, 3).setNumberFormat('@');
+          billsSheet.getRange(ex.rowNum, ticketColIdx).setNumberFormat('@');
+          if (finalReceiptLink) {
+            ex.receiptLink = finalReceiptLink;
             receiptsLinked += 1;
           }
-          if (ex.paidCol === 0 && totalReceived > 0) {
-            billsSheet.getRange(ex.rowNum, 16 + bOff).setValue(totalReceived);
-            ex.paidCol = totalReceived;
-          }
+          ex.paidCol = totalReceived;
         }
 
         const rounds = Array.isArray(b.paymentRounds) ? b.paymentRounds : [];
@@ -6400,6 +6950,8 @@ function openRestockModal() {
     catSel.value = 'all';
   }
   document.getElementById('rs-qty').value = '1';
+  const recExpEl = document.getElementById('rs-record-expense');
+  if (recExpEl) recExpEl.checked = false;
   setRestockMode('add');
   renderRestockProductOptions();
   openModal('modal-restock-item');
@@ -6827,6 +7379,7 @@ function renderActivityCashPrizes() {
 function openActivityBillModal(preset = {}) {
   ensureActivityState();
   activityBillCart = [];
+  clearActivityHandoverImage();
   const tInput = document.getElementById('ab-ticket-no');
   const eInput = document.getElementById('ab-event-name');
   const rInput = document.getElementById('ab-recipient');
@@ -7146,7 +7699,8 @@ function submitActivityBill() {
     expenseId,
     status: 'active',
     voidReason: '',
-    receiptImageUrl: ''
+    receiptImageUrl: '',
+    handoverImageUrl: activityHandoverImageDataUrl || ''
   };
 
   // Generate silent receipt image cache for Drive upload on Close Pond
@@ -7293,6 +7847,7 @@ function openActivityReceipt(actId) {
         <span class="tabular-nums">฿0.00</span>
       </div>
     </div>
+    ${l.handoverImageUrl ? `<div class="mt-2 pt-2 border-t border-dashed border-fuchsia-300 text-center"><p class="text-[10px] font-bold text-slate-500 mb-1">รูปมอบรางวัล</p><img src="${escapeHtml(l.handoverImageUrl)}" alt="รูปมอบรางวัล" class="max-h-48 mx-auto rounded-lg border border-fuchsia-200 object-contain"></div>` : ''}
   `;
 
   const voidBtn = document.getElementById('ar-open-void-btn');
