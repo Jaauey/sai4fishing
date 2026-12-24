@@ -59,62 +59,114 @@ function appendDailyActivitySnapshot_(ss, dateVal, activityItems) {
   const dKey = normalizeDateKey_(dateVal || '');
   const items = Array.isArray(activityItems) ? activityItems : [];
   if (!dKey || items.length === 0) return false;
-  const actSheet = ss.getSheetByName('รายละเอียดการแจกรางวัล') || ss.insertSheet('รายละเอียดการแจกรางวัล');
+  const actSheet = ss.getSheetByName('ประวัติกิจกรรม') || ss.insertSheet('ประวัติกิจกรรม');
   const headers = [
-    'รหัสรายการ', 'วันที่', 'เวลา', 'ประเภท', 'รายการ',
-    'จำนวน', 'หน่วย', 'มูลค่า/ต้นทุน(บาท)', 'ช่องทางจ่าย',
-    'ผู้รับ/กิจกรรม/หมายเหตุ', 'รหัสรายจ่ายที่ผูก'
+    'รหัสบิลกิจกรรม', 'วันที่', 'เวลา', 'เลขบิล', 'เลขตั๋ว', 'รอบที่',
+    'กิจกรรม', 'บิลที่ผูก', 'ผู้รับ/ซุ้ม', 'ประเภท', 'รายการของแจก',
+    'เงินรางวัล', 'ต้นทุนรวม', 'สถานะ', 'หมายเหตุ', 'ลิงก์ใบเสร็จ', 'ตัวอย่างใบเสร็จ'
   ];
   const colCount = headers.length;
-  if (actSheet.getLastRow() === 0 || actSheet.getRange(1, 1).getValue() !== 'รหัสรายการ' || actSheet.getLastColumn() < colCount) {
+  if (actSheet.getLastRow() === 0 || actSheet.getRange(1, 1).getValue() !== 'รหัสบิลกิจกรรม' || actSheet.getLastColumn() < colCount) {
     actSheet.getRange(1, 1, 1, colCount).setValues([headers])
       .setBackground('#6d28d9').setFontColor('#ffffff').setFontWeight('bold')
       .setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
     actSheet.setRowHeight(1, 38);
     actSheet.setFrozenRows(1);
-    const widths = [145, 100, 75, 100, 190, 72, 75, 120, 95, 220, 145];
+    const widths = [165, 100, 75, 145, 78, 70, 150, 95, 140, 105, 220, 105, 105, 105, 180, 175, 110];
     widths.forEach(function(w, i) { actSheet.setColumnWidth(i + 1, w); });
   }
 
-  // Delete existing rows for this date so re-closing same day replaces cleanly without duplicates
+  // Keep existing receipt links by actId before replacing same-day rows
+  const existingReceiptById = {};
   if (actSheet.getLastRow() > 1) {
-    const existingDates = actSheet.getRange(2, 2, actSheet.getLastRow() - 1, 1).getValues();
-    for (let r = existingDates.length - 1; r >= 0; r--) {
-      if (normalizeDateKey_(existingDates[r][0]) === dKey) {
+    const existingAll = actSheet.getRange(2, 1, actSheet.getLastRow() - 1, colCount).getValues();
+    for (let r = existingAll.length - 1; r >= 0; r--) {
+      const exId = String(existingAll[r][0] || '').trim();
+      const exLink = String(existingAll[r][15] || '').trim();
+      if (exId && exLink) existingReceiptById[exId] = exLink;
+      if (normalizeDateKey_(existingAll[r][1]) === dKey) {
         actSheet.deleteRow(r + 2);
       }
     }
   }
 
   const startRow = actSheet.getLastRow() + 1;
-  const rows = items.map(function(it) {
-    const recNote = [String(it.recipient || '').trim(), String(it.note || '').trim()].filter(Boolean).join(' • ');
+  const rows = items.map(function(it, idx) {
+    const r = startRow + idx;
+    const actId = String(it.actId || it.id || '').trim();
+    const safeActFile = (actId || ('act_' + Date.now() + '_' + idx)).replace(/[^a-zA-Z0-9_-]/g, '');
+    const rawTicket = String(it.ticketNumber !== undefined && it.ticketNumber !== null ? it.ticketNumber : '').replace(/[^0-9]/g, '');
+    const ticketText = rawTicket !== '' ? ('00' + rawTicket).slice(-2) : '';
+    const rawStatus = String(it.status || 'active').trim().toLowerCase();
+    const statusText = rawStatus === 'voided' ? 'ยกเลิกแล้ว' : 'ใช้งานอยู่';
+    const noteParts = [];
+    if (String(it.note || '').trim()) noteParts.push(String(it.note || '').trim());
+    if (rawStatus === 'voided' && String(it.voidReason || '').trim()) noteParts.push('เหตุผลยกเลิก: ' + String(it.voidReason || '').trim());
+    const finalNote = noteParts.join(' • ');
+
+    let receiptLink = existingReceiptById[actId] || '';
+    const incomingUrl = String(it.receiptImageUrl || '').trim();
+    if (incomingUrl.indexOf('data:image/') === 0) {
+      try {
+        const uploaded = uploadBase64Image_(incomingUrl, 'image/jpeg', safeActFile + '.jpg', 'ใบเสร็จกิจกรรม_บ่อตกปลาสาย4');
+        if (uploaded && uploaded.imageUrl) receiptLink = uploaded.imageUrl;
+      } catch (upErr) {}
+    } else if (incomingUrl && (incomingUrl.indexOf('http://') === 0 || incomingUrl.indexOf('https://') === 0)) {
+      receiptLink = toDriveThumbnailUrl_(incomingUrl);
+    }
+    const receiptFormula = receiptLink ? ('=IMAGE(P' + r + ')') : '';
+    const itemsText = String(it.itemsText || it.itemName || '').trim();
+    const billNoText = String(it.actBillNo || it.billNo || actId).trim();
+    const linkedBillText = String(it.linkedBillNo || it.linkedBill || '').trim();
+    const recipientText = String(it.recipient || it.spot || '').trim();
+    const claimRound = Number(it.claimRound) || 0;
+    const cashAmt = Math.max(0, Number(it.cashAmount) || 0);
+    const totalCost = Math.max(0, Number(it.totalCost !== undefined ? it.totalCost : it.value) || 0);
+
     return [
-      safeCell_(it.id || ''),
+      safeCell_(actId),
       dKey,
-      safeCell_(it.time || ''),
-      safeCell_(it.type || ''),
-      safeCell_(it.itemName || ''),
-      Math.max(0, Number(it.qty) || 0),
-      safeCell_(it.unit || ''),
-      Math.max(0, Number(it.value) || 0),
-      safeCell_(it.paymentMethod || ''),
-      safeCell_(recNote),
-      safeCell_(it.expenseId || '')
+      safeCell_(String(it.time || '').trim()),
+      safeCell_(billNoText),
+      ticketText,
+      claimRound > 0 ? claimRound : '',
+      safeCell_(String(it.eventName || '').trim()),
+      safeCell_(linkedBillText),
+      safeCell_(recipientText),
+      safeCell_(String(it.type || '').trim()),
+      safeCell_(itemsText),
+      cashAmt,
+      totalCost,
+      statusText,
+      safeCell_(finalNote),
+      receiptLink,
+      receiptFormula
     ];
   });
 
-  actSheet.getRange(startRow, 2, rows.length, 1).setNumberFormat('@');
-  actSheet.getRange(startRow, 3, rows.length, 1).setNumberFormat('@');
+  actSheet.getRange(startRow, 2, rows.length, 2).setNumberFormat('@');
+  actSheet.getRange(startRow, 5, rows.length, 1).setNumberFormat('@');
   actSheet.getRange(startRow, 1, rows.length, colCount).setValues(rows);
 
-  actSheet.getRange(startRow, 1, rows.length, 4).setHorizontalAlignment('center');
-  actSheet.getRange(startRow, 5, rows.length, 1).setHorizontalAlignment('left');
-  actSheet.getRange(startRow, 6, rows.length, 2).setHorizontalAlignment('center');
-  actSheet.getRange(startRow, 8, rows.length, 1).setHorizontalAlignment('right').setNumberFormat('#,##0.00');
-  actSheet.getRange(startRow, 9, rows.length, 1).setHorizontalAlignment('center');
-  actSheet.getRange(startRow, 10, rows.length, 1).setHorizontalAlignment('left').setWrap(true);
-  actSheet.getRange(startRow, 11, rows.length, 1).setHorizontalAlignment('center');
+  actSheet.getRange(startRow, 1, rows.length, 6).setHorizontalAlignment('center');
+  actSheet.getRange(startRow, 7, rows.length, 1).setHorizontalAlignment('left').setWrap(true);
+  actSheet.getRange(startRow, 8, rows.length, 1).setHorizontalAlignment('center');
+  actSheet.getRange(startRow, 9, rows.length, 1).setHorizontalAlignment('left').setWrap(true);
+  actSheet.getRange(startRow, 10, rows.length, 1).setHorizontalAlignment('center');
+  actSheet.getRange(startRow, 11, rows.length, 1).setHorizontalAlignment('left').setWrap(true);
+  actSheet.getRange(startRow, 12, rows.length, 2).setHorizontalAlignment('right').setNumberFormat('#,##0.00');
+  actSheet.getRange(startRow, 14, rows.length, 1).setHorizontalAlignment('center').setFontWeight('bold');
+  actSheet.getRange(startRow, 15, rows.length, 1).setHorizontalAlignment('left').setWrap(true);
+  actSheet.getRange(startRow, 16, rows.length, 2).setHorizontalAlignment('center');
+  actSheet.getRange(startRow, 1, rows.length, colCount).setVerticalAlignment('middle')
+    .setBorder(true, true, true, true, true, true, '#cbd5e1', SpreadsheetApp.BorderStyle.SOLID);
+
+  for (let i = 0; i < rows.length; i++) {
+    const r = startRow + i;
+    const hasImg = Boolean(rows[i][15]);
+    actSheet.setRowHeight(r, hasImg ? 90 : 30);
+    actSheet.getRange(r, 1, 1, colCount).setBackground(i % 2 === 1 ? '#f8fafc' : '#ffffff');
+  }
   return true;
 }
 
@@ -204,7 +256,7 @@ function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
       price > 0 ? price : '',
       '=IF(N(K' + r + ')>0,N(L' + r + ')-N(K' + r + '),"")',
       '=IF(N(G' + r + ')>0,N(G' + r + ')*N(L' + r + '),0)',
-      '=IF(AND(N(G' + r + ')>0,N(K' + r + ')>0),N(G' + r + ')*N(K' + r + '),0)',
+      '=IF(AND((N(G' + r + ')+N(H' + r + '))>0,N(K' + r + ')>0),(N(G' + r + ')+N(H' + r + '))*N(K' + r + '),0)',
       '=N(N' + r + ')-N(O' + r + ')'
     ];
   });
@@ -373,7 +425,7 @@ function formatSheetAsTable_(sheet, headers, opts) {
   const options = opts || {};
   if (sheet.getLastRow() === 0) {
     sheet.appendRow(headers);
-  } else {
+  } else if (!options.preserveHeaderWhenExists || sheet.getLastColumn() < numCols) {
     sheet.getRange(1, 1, 1, numCols).setValues([headers]);
   }
   const headerRange = sheet.getRange(1, 1, 1, numCols);
@@ -824,8 +876,8 @@ function doPost(e) {
             price: price,
             unitProfit: upRaw === '' ? (cost > 0 ? price - cost : null) : upRaw,
             salesVal: svRaw === '' ? (sold * price) : svRaw,
-            costVal: cvRaw === '' ? (cost > 0 ? sold * cost : 0) : cvRaw,
-            profitVal: pvRaw === '' ? (cost > 0 ? (sold * price) - (sold * cost) : null) : pvRaw
+            costVal: cvRaw === '' ? (cost > 0 ? (sold + gift) * cost : 0) : cvRaw,
+            profitVal: pvRaw === '' ? (cost > 0 ? (sold * price) - ((sold + gift) * cost) : null) : pvRaw
           });
         });
         const dates = Object.keys(dateSet).sort().reverse();
@@ -1007,7 +1059,7 @@ function doPost(e) {
         expSheet.appendRow(expRow);
         expSheet.getRange(nextRow, 2).setNumberFormat('@');
         if (expHasTime) expSheet.getRange(nextRow, 3).setNumberFormat('@');
-        formatSheetAsTable_(expSheet, expHeaders, { headerBg: '#9f1239', currencyCols: [5 + expOff], imageCol: 9 + expOff, imageRowHeight: 90 });
+        formatSheetAsTable_(expSheet, expHeaders, { headerBg: '#9f1239', currencyCols: [5 + expOff], imageCol: 9 + expOff, imageRowHeight: 90, preserveHeaderWhenExists: true });
         if (exp.date) recalcDailySummary_(ss, exp.date);
         SpreadsheetApp.flush();
         return ContentService.createTextOutput(JSON.stringify({ ok: true, fileUrl: thumbUrl, imageUrl: thumbUrl })).setMimeType(ContentService.MimeType.JSON);
