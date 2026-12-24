@@ -1187,55 +1187,6 @@
     </div>
   </div>
 
-  <!-- Modal: ยืนยันแจกรางวัล (สินค้า / เงินสด) -->
-  <div id="modal-give-award" class="fixed inset-0 z-[58] hidden modal-backdrop flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
-      <div class="flex items-start justify-between gap-2">
-        <div>
-          <h3 id="ga-title" class="text-lg font-extrabold text-slate-900">🎁 แจกรางวัล</h3>
-          <p id="ga-subtitle" class="text-xs text-slate-500 mt-0.5"></p>
-        </div>
-        <button type="button" onclick="closeModal('modal-give-award')" class="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 text-2xl font-bold cursor-pointer">×</button>
-      </div>
-      <div class="space-y-3">
-        <div id="ga-product-fields" class="hidden space-y-2">
-          <div class="rounded-xl bg-fuchsia-50 border border-fuchsia-200 px-3 py-2 text-xs font-bold text-fuchsia-900" id="ga-product-stock-info"></div>
-          <div>
-            <label for="ga-qty" class="block text-xs font-bold text-slate-700 mb-1">จำนวนที่แจก</label>
-            <input id="ga-qty" type="number" min="1" step="1" value="1" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-base font-extrabold text-center tabular-nums" />
-          </div>
-        </div>
-        <div id="ga-cash-fields" class="hidden space-y-2.5">
-          <div>
-            <label for="ga-cash-amount" class="block text-xs font-bold text-slate-700 mb-1">จำนวนเงินรางวัลที่จ่าย (บาท)</label>
-            <input id="ga-cash-amount" type="number" min="1" step="1" value="100" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-base font-extrabold text-center tabular-nums" />
-          </div>
-          <div>
-            <label for="ga-payment-method" class="block text-xs font-bold text-slate-700 mb-1">ช่องทางจ่ายเงินรางวัล</label>
-            <select id="ga-payment-method" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-semibold">
-              <option value="cash">เงินสด</option>
-              <option value="transfer">โอนเงิน / QR</option>
-              <option value="other">อื่นๆ</option>
-            </select>
-          </div>
-          <p class="text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">เมื่อยืนยัน ระบบจะบันทึกเป็นรายจ่ายหมวด "รางวัล/กิจกรรม/แจกฟรี" ให้อัตโนมัติ</p>
-        </div>
-        <div>
-          <label for="ga-recipient" class="block text-xs font-bold text-slate-700 mb-1">ชื่อผู้รับรางวัล / บิล (ไม่บังคับ)</label>
-          <input id="ga-recipient" type="text" placeholder="เช่น คุณเอ / บิล #005" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm" />
-        </div>
-        <div>
-          <label for="ga-note" class="block text-xs font-bold text-slate-700 mb-1">หมายเหตุกิจกรรม (ไม่บังคับ)</label>
-          <input id="ga-note" type="text" placeholder="เช่น แจกกิจกรรมประจำวัน" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm" />
-        </div>
-      </div>
-      <div class="flex gap-2 pt-2 border-t border-slate-100">
-        <button type="button" onclick="closeModal('modal-give-award')" class="min-h-[46px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold cursor-pointer">ยกเลิก</button>
-        <button type="button" id="ga-confirm-btn" onclick="confirmGiveAward()" class="flex-1 min-h-[46px] px-4 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-700 text-white text-sm font-bold cursor-pointer">ยืนยันแจกรางวัล</button>
-      </div>
-    </div>
-  </div>
-
     <!-- Modal: ออกบิลกิจกรรม / แจกของรางวัล (สไตล์เปิดบิลขายสินค้า) -->
   <div id="modal-activity-bill" class="fixed inset-0 z-[58] hidden modal-backdrop flex items-center justify-center p-2 sm:p-4">
     <div class="bg-white rounded-2xl max-w-4xl w-full p-4 sm:p-5 shadow-2xl space-y-4 max-h-[94vh] overflow-y-auto">
@@ -1410,7 +1361,15 @@
     </div>
   </div>
 
-<script src="assets/js/app.js?v=20261224-11"></script>
+<script src="assets/js/core.js?v=20261224-12"></script>
+<script src="assets/js/bills.js?v=20261224-12"></script>
+<script src="assets/js/payments.js?v=20261224-12"></script>
+<script src="assets/js/history.js?v=20261224-12"></script>
+<script src="assets/js/close-pond.js?v=20261224-12"></script>
+<script src="assets/js/expenses.js?v=20261224-12"></script>
+<script src="assets/js/catalog.js?v=20261224-12"></script>
+<script src="assets/js/stock-auth.js?v=20261224-12"></script>
+<script src="assets/js/activities.js?v=20261224-12"></script>
   <!-- Modal: ชำระเงินบางรายการ (เลือกเป็นรายการ) -->
   <div id="modal-partial-pay" class="fixed inset-0 z-[56] hidden modal-backdrop flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">

@@ -36,7 +36,7 @@
 - **รูปแบบการแก้โค้ด:** **Surgical Edit เท่านั้น** — ห้ามรื้อโค้ดทั้งไฟล์ ห้ามเปลี่ยนดีไซน์ สี ขนาดปุ่ม หรือฟังก์ชันที่ไม่ได้สั่ง
 - **UX:** เหมาะกับผู้ใช้ช่วงอายุ 35–60 ปี (ปุ่มใหญ่ `min-h-[42px..48px]`, ฟอนต์อ่านง่าย)
 - **Dialog:** ห้ามใช้ `window.alert()`, `confirm()`, `prompt()` ใช้ modal/toast ของระบบเท่านั้น
-- **การซิงก์ไฟล์:** หากแก้ `Code.gs` ต้องแก้ใน `getAppsScriptCode()` ของ `index.html` ด้วย (หรือแยกไฟล์ภายหลัง) และแจ้งให้ผู้ใช้ **Deploy > Manage deployments > Edit > Version: New version > Deploy**
+- **การซิงก์ไฟล์:** `Code.gs` เป็นไฟล์เดียว (Single Source of Truth) หน้าเว็บโหลดตรงผ่าน `fetch('Code.gs')` ไม่ต้องคัดลอกซ้ำใน JS (แยกเป็นโมดูลย่อยใน `assets/js/` แล้ว) หากแก้ `Code.gs` ให้แจ้งผู้ใช้ **Deploy > Manage deployments > Edit > Version: New version > Deploy**
 - **การทดสอบก่อนส่งมอบ:** รัน Node.js syntax check และ functional test ทุกครั้ง
 
 ## 4. ฟีเจอร์และการแก้ไขที่เสร็จสมบูรณ์แล้ว (v2.5.0)
