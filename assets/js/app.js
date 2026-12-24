@@ -1583,7 +1583,7 @@ function renderActivityHandoverPreview() {
     if (activityHandoverImageDataUrl) {
       img.src = activityHandoverImageDataUrl;
       wrap.classList.remove('hidden');
-      if (status) status.textContent = 'แนบรูปแล้ว (จะอัปโหลดเข้า Drive ตอนปิดบ่อ)';
+      if (status) status.textContent = 'แนบรูปแล้ว (คงคุณภาพต้นฉบับ — อัปโหลดเข้า Drive ตอนปิดบ่อ)';
     } else {
       img.removeAttribute('src');
       wrap.classList.add('hidden');
@@ -1597,24 +1597,9 @@ function handleActivityHandoverFile(event) {
   if (!file) return;
   const reader = new FileReader();
   reader.onload = (e) => {
-    const img = new Image();
-    img.onload = () => {
-      const maxDim = 1000;
-      let w = img.width;
-      let h = img.height;
-      if (w > maxDim || h > maxDim) {
-        if (w >= h) { h = Math.round((h * maxDim) / w); w = maxDim; }
-        else { w = Math.round((w * maxDim) / h); h = maxDim; }
-      }
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0, w, h);
-      activityHandoverImageDataUrl = canvas.toDataURL('image/jpeg', 0.72);
-      renderActivityHandoverPreview();
-    };
-    img.src = e.target.result;
+    // Keep original file quality/resolution (no resize or recompression) for promo & social media use
+    activityHandoverImageDataUrl = String(e.target?.result || '');
+    renderActivityHandoverPreview();
   };
   reader.readAsDataURL(file);
 }
