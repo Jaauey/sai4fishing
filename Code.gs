@@ -312,12 +312,16 @@ function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
     SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('ใกล้หมด').setBackground('#fef3c7').setFontColor('#b45309').setBold(true).setRanges([statusRange]).build(),
     SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('พร้อมขาย').setBackground('#dcfce7').setFontColor('#15803d').setBold(true).setRanges([statusRange]).build()
   ];
-  stockSheet.setConditionalFormatRules(rules);
+  try {
+    stockSheet.setConditionalFormatRules(rules);
+  } catch (cfErr) {}
 
-  const fullRange = stockSheet.getRange(1, 1, stockSheet.getLastRow(), colCount);
-  const existingFilter = stockSheet.getFilter();
-  if (existingFilter) existingFilter.remove();
-  fullRange.createFilter();
+  try {
+    const fullRange = stockSheet.getRange(1, 1, stockSheet.getLastRow(), colCount);
+    const existingFilter = stockSheet.getFilter();
+    if (existingFilter) existingFilter.remove();
+    fullRange.createFilter();
+  } catch (fErr) {}
 
   return true;
 }
@@ -1315,6 +1319,6 @@ function doPost(e) {
       lock.releaseLock();
     }
   } catch (err) {
-    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: err.message })).setMimeType(ContentService.MimeType.JSON);
+    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: err.message, codeVersion: '2026-12-24-v9-table-safe' })).setMimeType(ContentService.MimeType.JSON);
   }
 }
