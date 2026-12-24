@@ -433,7 +433,7 @@ function recalcDailySummary_(ss, dateVal) {
   if (!existingFormulaB) {
     const formulaRow = [
       '=IF(A' + targetRow + '="","",COUNTIF(\'รายละเอียดบิล\'!$B$2:$B,A' + targetRow + '))',
-      '=IF(A' + targetRow + '="","",IFERROR(SUMPRODUCT((\'รายละเอียดบิล\'!$B$2:$B=A' + targetRow + ')*(\'รายละเอียดบิล\'!$G$2:$G<>"ไม่เปิดบิล/ชั่งปลาออก")*VALUE(IFERROR(REGEXEXTRACT(\'รายละเอียดบิล\'!$H$2:$H,"x(\\d+)"),0))),0))',
+      '=IF(A' + targetRow + '="","",IFERROR(SUM(MAP(\'รายละเอียดบิล\'!$B$2:$B,\'รายละเอียดบิล\'!$G$2:$G,\'รายละเอียดบิล\'!$H$2:$H,LAMBDA(d,t,r,IF(AND(d=A' + targetRow + ',t<>"ไม่เปิดบิล/ชั่งปลาออก",r<>""),SUM(ARRAYFORMULA(IFERROR(VALUE(REGEXEXTRACT(SPLIT(TO_TEXT(r),","),"x\\s*(\\d+)")),0))),0)))),0))',
       '=IF(A' + targetRow + '="","",SUMIF(\'รายละเอียดบิล\'!$B$2:$B,A' + targetRow + ',\'รายละเอียดบิล\'!$J$2:$J))',
       '=IF(A' + targetRow + '="","",SUMIFS(\'ประวัติชำระและสลิป\'!$H$2:$H,\'ประวัติชำระและสลิป\'!$B$2:$B,A' + targetRow + ',\'ประวัติชำระและสลิป\'!$G$2:$G,"*เงินสด*"))',
       '=IF(A' + targetRow + '="","",SUMIFS(\'ประวัติชำระและสลิป\'!$H$2:$H,\'ประวัติชำระและสลิป\'!$B$2:$B,A' + targetRow + ',\'ประวัติชำระและสลิป\'!$G$2:$G,"*โอน*"))',
@@ -514,7 +514,7 @@ function doPost(e) {
   try {
     const data = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     const action = data.action || 'close_pond';
-    if (action !== 'ping' && action !== 'close_pond' && action !== 'save_state' && action !== 'load_state' && action !== 'upload_image' && action !== 'daily_kpi' && action !== 'sync_stock' && action !== 'load_stock' && action !== 'load_history' && action !== 'expense') {
+    if (action !== 'ping' && action !== 'close_pond' && action !== 'save_state' && action !== 'load_state' && action !== 'upload_image' && action !== 'daily_kpi' && action !== 'sync_stock' && action !== 'load_stock' && action !== 'load_history' && action !== 'expense' && action !== 'delete_bill') {
       return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'ไม่รองรับคำสั่ง: ' + action })).setMimeType(ContentService.MimeType.JSON);
     }
     const expectedToken = String(PropertiesService.getScriptProperties().getProperty('API_TOKEN') || '').trim();
@@ -1105,6 +1105,70 @@ function doPost(e) {
       }
     }
 
+    if (action === 'delete_bill') {
+      const lock = LockService.getScriptLock();
+      if (!lock.tryLock(10000)) {
+        return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'ระบบกำลังทำงานอื่นอยู่ กรุณาลองอีกครั้ง' })).setMimeType(ContentService.MimeType.JSON);
+      }
+      try {
+        const billId = String(data.billId || '').trim();
+        if (!billId) {
+          return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'ไม่พบรหัสบิลที่ต้องการลบ' })).setMimeType(ContentService.MimeType.JSON);
+        }
+        const affectedDates = {};
+        if (data.date) {
+          const nd = normalizeDateKey_(data.date);
+          if (nd) affectedDates[nd] = true;
+        }
+        let deletedBillRows = 0;
+        let deletedSlipRows = 0;
+
+        const billsSheetDel = ss.getSheetByName('รายละเอียดบิล');
+        if (billsSheetDel && billsSheetDel.getLastRow() > 1) {
+          const lastR = billsSheetDel.getLastRow();
+          const vals = billsSheetDel.getRange(2, 1, lastR - 1, 2).getValues();
+          for (let i = vals.length - 1; i >= 0; i--) {
+            if (String(vals[i][0] || '').trim() === billId) {
+              const rowDate = normalizeDateKey_(vals[i][1]);
+              if (rowDate) affectedDates[rowDate] = true;
+              billsSheetDel.deleteRow(i + 2);
+              deletedBillRows += 1;
+            }
+          }
+        }
+
+        const slipSheetDel = ss.getSheetByName('ประวัติชำระและสลิป');
+        if (slipSheetDel && slipSheetDel.getLastRow() > 1) {
+          const lastR = slipSheetDel.getLastRow();
+          const vals = slipSheetDel.getRange(2, 1, lastR - 1, 2).getValues();
+          for (let i = vals.length - 1; i >= 0; i--) {
+            if (String(vals[i][0] || '').trim() === billId) {
+              const rowDate = normalizeDateKey_(vals[i][1]);
+              if (rowDate) affectedDates[rowDate] = true;
+              slipSheetDel.deleteRow(i + 2);
+              deletedSlipRows += 1;
+            }
+          }
+        }
+
+        const recalculatedDates = Object.keys(affectedDates);
+        recalculatedDates.forEach(function(dKey) {
+          recalcDailySummary_(ss, dKey);
+        });
+        SpreadsheetApp.flush();
+        return ContentService.createTextOutput(JSON.stringify({
+          ok: true,
+          billId: billId,
+          deletedBillRows: deletedBillRows,
+          deletedSlipRows: deletedSlipRows,
+          recalculatedDates: recalculatedDates,
+          codeVersion: '2026-12-24-v10-delete-bill-rod-fix'
+        })).setMimeType(ContentService.MimeType.JSON);
+      } finally {
+        lock.releaseLock();
+      }
+    }
+
     const lock = LockService.getScriptLock();
     if (!lock.tryLock(10000)) {
       return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'ระบบกำลังบันทึกข้อมูลปิดบ่ออื่นอยู่ กรุณาลองอีกครั้ง' })).setMimeType(ContentService.MimeType.JSON);
@@ -1319,6 +1383,6 @@ function doPost(e) {
       lock.releaseLock();
     }
   } catch (err) {
-    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: err.message, codeVersion: '2026-12-24-v9-table-safe' })).setMimeType(ContentService.MimeType.JSON);
+    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: err.message, codeVersion: '2026-12-24-v10-delete-bill-rod-fix' })).setMimeType(ContentService.MimeType.JSON);
   }
 }

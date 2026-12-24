@@ -445,9 +445,10 @@
           <p class="text-xs text-slate-500">รวมคันเบ็ด <span id="nb-total-rods" class="font-bold text-slate-900">0</span> คัน<span id="nb-total-orders-wrap" class="hidden"> • สินค้า <span id="nb-total-orders" class="font-bold text-indigo-700">0</span> ชิ้น</span></p>
           <p class="text-base font-extrabold text-brand-700 tabular-nums" id="nb-total-amount">฿0</p>
         </div>
-        <div class="flex gap-2">
-          <button type="button" onclick="closeModal('modal-new-bill')" class="px-4 py-2 rounded-xl bg-slate-100 text-xs font-bold cursor-pointer">ยกเลิก</button>
-          <button type="button" onclick="createNewBill()" class="min-h-[42px] px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold cursor-pointer">ไปหน้าชำระเงิน & เปิดบิล</button>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button type="button" onclick="closeModal('modal-new-bill')" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold cursor-pointer">ยกเลิก</button>
+          <button type="button" onclick="createNewBill(false)" class="min-h-[42px] px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs sm:text-sm font-bold cursor-pointer">ไปหน้าชำระเงิน & เปิดบิล</button>
+          <button type="button" onclick="createNewBill(true)" class="min-h-[42px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold cursor-pointer">✅ ชำระเงิน & ปิดบิลทันที</button>
         </div>
       </div>
     </div>
@@ -1043,9 +1044,10 @@
         <div id="pbd-payment-logs-list" class="space-y-2"></div>
       </div>
 
-      <div class="no-print flex gap-2">
-        <button type="button" onclick="printReceiptModal()" class="flex-1 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold cursor-pointer">🖨️ พิมพ์ใบเสร็จ</button>
-        <button type="button" onclick="closeModal('modal-paid-bill-detail')" class="flex-1 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer">ปิดหน้าต่าง</button>
+      <div class="no-print flex flex-wrap gap-2">
+        <button type="button" onclick="printReceiptModal()" class="flex-1 min-w-[110px] py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold cursor-pointer">🖨️ พิมพ์ใบเสร็จ</button>
+        <button type="button" id="pbd-cancel-bill-btn" onclick="openCancelPaidBillModal(currentPaidBillDetailId)" class="flex-1 min-w-[110px] py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer">🗑️ ยกเลิกบิล</button>
+        <button type="button" onclick="closeModal('modal-paid-bill-detail')" class="flex-1 min-w-[90px] py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer">ปิดหน้าต่าง</button>
       </div>
     </div>
   </div>
@@ -1408,7 +1410,7 @@
     </div>
   </div>
 
-<script src="assets/js/app.js?v=20261224-8"></script>
+<script src="assets/js/app.js?v=20261224-10"></script>
   <!-- Modal: ชำระเงินบางรายการ (เลือกเป็นรายการ) -->
   <div id="modal-partial-pay" class="fixed inset-0 z-[56] hidden modal-backdrop flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
@@ -1572,5 +1574,36 @@
       </div>
     </div>
   </div>
+
+  <!-- Modal: ยืนยันยกเลิกบิลที่ปิดแล้ว (ต้องกรอก API_TOKEN ใหม่ทุกครั้ง) -->
+  <div id="modal-cancel-bill-token" class="fixed inset-0 z-[80] hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4 border border-rose-200">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-extrabold text-rose-700">🗑️ ยืนยันยกเลิกบิล</h3>
+          <p id="cb-bill-summary" class="text-xs font-bold text-slate-700 mt-1"></p>
+        </div>
+        <button type="button" onclick="closeModal('modal-cancel-bill-token')" class="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer">×</button>
+      </div>
+      <div class="rounded-xl bg-rose-50 border border-rose-200 p-3 text-[11px] text-rose-800 space-y-1">
+        <p class="font-bold">คำเตือน: การยกเลิกบิลจะดำเนินการดังนี้</p>
+        <p>• ลบบิลออกจากระบบเว็บ คืนยอดสต๊อกสินค้า และปลดล็อกเลขตั๋ว (กรณีบิลวันนี้)</p>
+        <p>• ส่งคำสั่งไปลบแถวใน Google Sheet (<b>รายละเอียดบิล</b> และ <b>ประวัติชำระและสลิป</b>) และคำนวณสรุปยอดรายวันใหม่</p>
+      </div>
+      <div class="space-y-1.5">
+        <label for="cb-token-input" class="block text-xs font-bold text-slate-700">กรอกรหัส API_TOKEN เพื่อยืนยันการลบ (ต้องกรอกใหม่ทุกครั้ง)</label>
+        <div class="flex gap-2">
+          <input id="cb-token-input" type="password" autocomplete="off" placeholder="ใส่รหัส API_TOKEN..." class="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono focus:border-rose-500 focus:outline-none" onkeydown="if(event.key==='Enter'){event.preventDefault();confirmCancelPaidBill();}" />
+          <button type="button" id="cb-token-toggle-btn" onclick="toggleCancelBillTokenVisibility()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs cursor-pointer">👁️</button>
+        </div>
+      </div>
+      <div id="cb-status" class="hidden rounded-xl p-2.5 text-xs font-bold"></div>
+      <div class="flex gap-2 pt-1">
+        <button type="button" onclick="closeModal('modal-cancel-bill-token')" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer">ยกเลิก</button>
+        <button type="button" id="cb-confirm-btn" onclick="confirmCancelPaidBill()" class="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer">ยืนยันลบบิล</button>
+      </div>
+    </div>
+  </div>
+
 </body>
 </html>
