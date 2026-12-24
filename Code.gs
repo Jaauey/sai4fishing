@@ -63,7 +63,8 @@ function appendDailyActivitySnapshot_(ss, dateVal, activityItems) {
   const headers = [
     'รหัสบิลกิจกรรม', 'วันที่', 'เวลา', 'เลขบิล', 'เลขตั๋ว', 'รอบที่',
     'กิจกรรม', 'บิลที่ผูก', 'ผู้รับ/ซุ้ม', 'ประเภท', 'รายการของแจก',
-    'เงินรางวัล', 'ต้นทุนรวม', 'สถานะ', 'หมายเหตุ', 'ลิงก์ใบเสร็จ', 'ตัวอย่างใบเสร็จ'
+    'เงินรางวัล', 'ต้นทุนรวม', 'สถานะ', 'หมายเหตุ', 'ลิงก์ใบเสร็จ', 'ตัวอย่างใบเสร็จ',
+    'ลิงก์รูปมอบรางวัล', 'ตัวอย่างรูปมอบรางวัล'
   ];
   const colCount = headers.length;
   if (actSheet.getLastRow() === 0 || actSheet.getRange(1, 1).getValue() !== 'รหัสบิลกิจกรรม' || actSheet.getLastColumn() < colCount) {
@@ -72,18 +73,21 @@ function appendDailyActivitySnapshot_(ss, dateVal, activityItems) {
       .setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
     actSheet.setRowHeight(1, 38);
     actSheet.setFrozenRows(1);
-    const widths = [165, 100, 75, 145, 78, 70, 150, 95, 140, 105, 220, 105, 105, 105, 180, 175, 110];
+    const widths = [165, 100, 75, 145, 78, 70, 150, 95, 140, 105, 220, 105, 105, 105, 180, 175, 110, 175, 110];
     widths.forEach(function(w, i) { actSheet.setColumnWidth(i + 1, w); });
   }
 
   // Keep existing receipt links by actId before replacing same-day rows
   const existingReceiptById = {};
+  const existingHandoverById = {};
   if (actSheet.getLastRow() > 1) {
     const existingAll = actSheet.getRange(2, 1, actSheet.getLastRow() - 1, colCount).getValues();
     for (let r = existingAll.length - 1; r >= 0; r--) {
       const exId = String(existingAll[r][0] || '').trim();
       const exLink = String(existingAll[r][15] || '').trim();
+      const exHandover = String(existingAll[r][17] || '').trim();
       if (exId && exLink) existingReceiptById[exId] = exLink;
+      if (exId && exHandover) existingHandoverById[exId] = exHandover;
       if (normalizeDateKey_(existingAll[r][1]) === dKey) {
         actSheet.deleteRow(r + 2);
       }
@@ -115,6 +119,17 @@ function appendDailyActivitySnapshot_(ss, dateVal, activityItems) {
       receiptLink = toDriveThumbnailUrl_(incomingUrl);
     }
     const receiptFormula = receiptLink ? ('=IMAGE(P' + r + ')') : '';
+    let handoverLink = existingHandoverById[actId] || '';
+    const incomingHandover = String(it.handoverImageUrl || '').trim();
+    if (incomingHandover.indexOf('data:image/') === 0) {
+      try {
+        const upPrize = uploadBase64Image_(incomingHandover, 'image/jpeg', safeActFile + '_prize.jpg', 'มอบรางวัล_บ่อตกปลาสาย4');
+        if (upPrize && upPrize.imageUrl) handoverLink = upPrize.imageUrl;
+      } catch (upPrizeErr) {}
+    } else if (incomingHandover && (incomingHandover.indexOf('http://') === 0 || incomingHandover.indexOf('https://') === 0)) {
+      handoverLink = toDriveThumbnailUrl_(incomingHandover);
+    }
+    const handoverFormula = handoverLink ? ('=IMAGE(R' + r + ')') : '';
     const itemsText = String(it.itemsText || it.itemName || '').trim();
     const billNoText = String(it.actBillNo || it.billNo || actId).trim();
     const linkedBillText = String(it.linkedBillNo || it.linkedBill || '').trim();
@@ -140,7 +155,9 @@ function appendDailyActivitySnapshot_(ss, dateVal, activityItems) {
       statusText,
       safeCell_(finalNote),
       receiptLink,
-      receiptFormula
+      receiptFormula,
+      handoverLink,
+      handoverFormula
     ];
   });
 
@@ -1086,8 +1103,8 @@ function doPost(e) {
       const bHasTime = billsSheet.getLastRow() === 0 || sheetHasTimeCol_(billsSheet);
       const bOff = bHasTime ? 1 : 0;
       const billsHeaders = bHasTime
-        ? ['รหัสบิล', 'วันที่', 'เวลา', 'เลขบิล', 'ลูกค้า', 'ซุ้ม', 'ประเภท', 'คันเบ็ด', 'สินค้า', 'ปลา(กก.)', 'ค่าปลา', 'ส่วนลด', 'ยอดสุทธิ', 'ต้นทุนสินค้า', 'กำไร(หักต้นทุน)', 'ช่องทาง', 'รับเงิน', 'เงินทอน', 'ลิงก์รูปใบเสร็จ', 'ตัวอย่างรูปใบเสร็จ']
-        : ['รหัสบิล', 'วันที่', 'เลขบิล', 'ลูกค้า', 'ซุ้ม', 'ประเภท', 'คันเบ็ด', 'สินค้า', 'ปลา(กก.)', 'ค่าปลา', 'ส่วนลด', 'ยอดสุทธิ', 'ต้นทุนสินค้า', 'กำไร(หักต้นทุน)', 'ช่องทาง', 'รับเงิน', 'เงินทอน', 'ลิงก์รูปใบเสร็จ', 'ตัวอย่างรูปใบเสร็จ'];
+        ? ['รหัสบิล', 'วันที่', 'เวลา', 'เลขบิล', 'ลูกค้า', 'ซุ้ม', 'ประเภท', 'คันเบ็ด', 'สินค้า', 'ปลา(กก.)', 'ค่าปลา', 'ส่วนลด', 'ยอดสุทธิ', 'ต้นทุนสินค้า', 'กำไร(หักต้นทุน)', 'ช่องทาง', 'รับเงิน', 'เงินทอน', 'ลิงก์รูปใบเสร็จ', 'ตัวอย่างรูปใบเสร็จ', 'เลขตั๋ว']
+        : ['รหัสบิล', 'วันที่', 'เลขบิล', 'ลูกค้า', 'ซุ้ม', 'ประเภท', 'คันเบ็ด', 'สินค้า', 'ปลา(กก.)', 'ค่าปลา', 'ส่วนลด', 'ยอดสุทธิ', 'ต้นทุนสินค้า', 'กำไร(หักต้นทุน)', 'ช่องทาง', 'รับเงิน', 'เงินทอน', 'ลิงก์รูปใบเสร็จ', 'ตัวอย่างรูปใบเสร็จ', 'เลขตั๋ว'];
       if (billsSheet.getLastRow() === 0) {
         billsSheet.appendRow(billsHeaders);
       } else {
@@ -1147,30 +1164,36 @@ function doPost(e) {
         const receiptLink = resolveImageLink_(b.receiptImageUrl || '', 'ใบเสร็จ_บ่อตกปลาสาย4', safeBId + '.jpg');
         const rColLetter = bHasTime ? 'S' : 'R';
 
+        const ticketStr = String(b.ticketNumbersText || (Array.isArray(b.ticketNumbers) ? b.ticketNumbers.join(', ') : '') || '').trim();
+        const ticketColIdx = 20 + bOff;
         if (!existingBillRowMap[bId]) {
           const nextBillRow = billsSheet.getLastRow() + 1;
           const receiptFormula = receiptLink ? ('=IMAGE(' + rColLetter + nextBillRow + ')') : '';
           const bRow = bHasTime
-            ? [safeCell_(bId), bDate, safeCell_(bTime), safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(b.spot), safeCell_(b.type), safeCell_(b.rodsText), safeCell_(b.ordersText), b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, safeCell_(b.paymentMethod), totalReceived, b.change || 0, receiptLink, receiptFormula]
-            : [safeCell_(bId), bDate, safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(b.spot), safeCell_(b.type), safeCell_(b.rodsText), safeCell_(b.ordersText), b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, safeCell_(b.paymentMethod), totalReceived, b.change || 0, receiptLink, receiptFormula];
+            ? [safeCell_(bId), bDate, safeCell_(bTime), safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(b.spot), safeCell_(b.type), safeCell_(b.rodsText), safeCell_(b.ordersText), b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, safeCell_(b.paymentMethod), totalReceived, b.change || 0, receiptLink, receiptFormula, safeCell_(ticketStr)]
+            : [safeCell_(bId), bDate, safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(b.spot), safeCell_(b.type), safeCell_(b.rodsText), safeCell_(b.ordersText), b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, safeCell_(b.paymentMethod), totalReceived, b.change || 0, receiptLink, receiptFormula, safeCell_(ticketStr)];
           billsSheet.appendRow(bRow);
           billsSheet.getRange(nextBillRow, 2).setNumberFormat('@');
           if (bHasTime) billsSheet.getRange(nextBillRow, 3).setNumberFormat('@');
+          billsSheet.getRange(nextBillRow, ticketColIdx).setNumberFormat('@');
           if (receiptLink) receiptsLinked += 1;
           existingBillRowMap[bId] = { rowNum: nextBillRow, receiptLink: receiptLink, paidCol: totalReceived };
         } else {
           const ex = existingBillRowMap[bId];
-          if (!ex.receiptLink && receiptLink) {
-            billsSheet.getRange(ex.rowNum, 18 + bOff, 1, 2).setValues([[receiptLink, '=IMAGE(' + rColLetter + ex.rowNum + ')']]);
-            ex.receiptLink = receiptLink;
-            receiptsLinked += 1;
-          } else if (ex.receiptLink) {
+          const finalReceiptLink = receiptLink || ex.receiptLink || '';
+          const finalReceiptFormula = finalReceiptLink ? ('=IMAGE(' + rColLetter + ex.rowNum + ')') : '';
+          const updRow = bHasTime
+            ? [safeCell_(bId), bDate, safeCell_(bTime), safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(b.spot), safeCell_(b.type), safeCell_(b.rodsText), safeCell_(b.ordersText), b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, safeCell_(b.paymentMethod), totalReceived, b.change || 0, finalReceiptLink, finalReceiptFormula, safeCell_(ticketStr)]
+            : [safeCell_(bId), bDate, safeCell_(b.billNo), safeCell_(b.customerName), safeCell_(b.spot), safeCell_(b.type), safeCell_(b.rodsText), safeCell_(b.ordersText), b.fishWeightKg, b.fishTotal, b.discount, b.grandTotal, b.orderCost || 0, b.profit || 0, safeCell_(b.paymentMethod), totalReceived, b.change || 0, finalReceiptLink, finalReceiptFormula, safeCell_(ticketStr)];
+          billsSheet.getRange(ex.rowNum, 1, 1, updRow.length).setValues([updRow]);
+          billsSheet.getRange(ex.rowNum, 2).setNumberFormat('@');
+          if (bHasTime) billsSheet.getRange(ex.rowNum, 3).setNumberFormat('@');
+          billsSheet.getRange(ex.rowNum, ticketColIdx).setNumberFormat('@');
+          if (finalReceiptLink) {
+            ex.receiptLink = finalReceiptLink;
             receiptsLinked += 1;
           }
-          if (ex.paidCol === 0 && totalReceived > 0) {
-            billsSheet.getRange(ex.rowNum, 16 + bOff).setValue(totalReceived);
-            ex.paidCol = totalReceived;
-          }
+          ex.paidCol = totalReceived;
         }
 
         const rounds = Array.isArray(b.paymentRounds) ? b.paymentRounds : [];

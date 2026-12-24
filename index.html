@@ -414,6 +414,16 @@
         </div>
       </div>
       <div id="nb-rods-container" class="space-y-2"></div>
+      <div class="rounded-xl bg-fuchsia-50/60 border border-fuchsia-200 p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <h4 class="text-xs font-extrabold text-fuchsia-950">🎟️ เลขตั๋ว (00–99)</h4>
+            <p id="nb-ticket-count-label" class="text-[11px] text-fuchsia-700">ระบุได้ตามจำนวนคันเบ็ดที่ลงทะเบียน (0/0 เลข)</p>
+          </div>
+          <button type="button" onclick="openTicketPicker('new_bill')" class="min-h-[38px] px-3 py-1.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-700 text-white text-xs font-bold cursor-pointer">เลือกเลขตั๋ว</button>
+        </div>
+        <div id="nb-ticket-display" class="flex flex-wrap gap-1.5 text-xs text-fuchsia-800"><span class="text-[11px] text-slate-400">ยังไม่ได้เลือกเลขตั๋ว</span></div>
+      </div>
       <!-- สินค้าเพิ่มเติม (ไม่บังคับ) -->
       <div class="rounded-xl bg-indigo-50/50 border border-indigo-200 p-3 space-y-2.5">
         <div class="flex items-center justify-between gap-2">
@@ -460,6 +470,16 @@
           <button type="button" data-wmode="pending" onclick="setWalkinSaveMode('pending')" class="walkin-mode-btn px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer bg-white text-indigo-700 border border-indigo-300">พักไว้ก่อน (รอระบุบิล)</button>
         </div>
         <input id="op-walkin-note" type="text" placeholder="จุดสังเกตลูกค้า เช่น เสื้อสีฟ้า นั่งฝั่งซ้าย (กรณีพักไว้)" class="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-white text-xs" />
+        <div class="rounded-xl border border-indigo-200 bg-white p-2.5 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <p class="text-[11px] font-bold text-slate-700">เลขตั๋ว (00–99) — ดึงเฉพาะบิลวันนี้</p>
+              <p id="op-ticket-display" class="text-xs font-extrabold text-indigo-700">ยังไม่ระบุ</p>
+            </div>
+            <button type="button" onclick="openTicketPicker('walkin_order')" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap">เลือกเลขตั๋ว</button>
+          </div>
+          <div id="op-ticket-match-banner" class="hidden rounded-xl border px-3 py-2 text-[11px] font-bold"></div>
+        </div>
         <div id="op-walkin-payment-box" class="flex flex-wrap items-center gap-2 pt-1">
           <label for="op-walkin-discount" class="text-xs font-bold text-indigo-900">ส่วนลด (บาท):</label>
           <input id="op-walkin-discount" type="number" min="0" value="0" oninput="updateOrderPickerFooter()" placeholder="ส่วนลด (บาท)" class="w-32 min-h-[38px] px-3 py-1.5 rounded-xl border border-indigo-200 bg-white text-sm font-bold" />
@@ -802,6 +822,7 @@
         <p class="text-[11px] text-slate-500 leading-relaxed">ส่งลิงก์นี้เข้า LINE ให้เครื่องอื่นกดเปิดครั้งเดียว เครื่องนั้นจะผูก Google Apps Script และดึงยอดบิลที่เปิดอยู่อัตโนมัติทันที</p>
       </div>
       <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="confirmEmergencyResetTickets()" class="min-h-[42px] px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold cursor-pointer mr-auto">รีเซ็ตเลขตั๋ววันนี้</button>
         <button type="button" onclick="closeModal('modal-settings')" class="min-h-[42px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-sm font-bold cursor-pointer">ยกเลิก</button>
         <button type="button" onclick="saveSettings()" class="min-h-[42px] px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold cursor-pointer">บันทึกการตั้งค่า</button>
       </div>
@@ -1052,6 +1073,17 @@
       </div>
 
       <div class="space-y-3">
+        <div class="rounded-xl bg-fuchsia-50/60 border border-fuchsia-200 p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <h4 class="text-xs font-extrabold text-fuchsia-950">🎟️ ค้นหาบิลด้วยเลขตั๋ว (00–99 • วันนี้เท่านั้น)</h4>
+              <p class="text-[11px] text-fuchsia-700">หากตรงกับบิลที่ปิดแล้ววันนี้ จะเปิดบิลนั้นใหม่และอัปเดตยอดปลาให้อัตโนมัติ</p>
+            </div>
+            <button type="button" onclick="openTicketPicker('weigh_fish')" class="min-h-[38px] px-3 py-1.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-700 text-white text-xs font-bold cursor-pointer shrink-0">เลือกเลขตั๋ว</button>
+          </div>
+          <div id="wf-ticket-display" class="flex flex-wrap gap-1.5 text-xs"><span class="text-[11px] text-slate-400">ไม่ได้ระบุเลขตั๋ว (ชั่งปลาออกไม่เปิดบิล)</span></div>
+          <div id="wf-ticket-match-banner" class="hidden rounded-lg bg-emerald-50 border border-emerald-300 px-2.5 py-1.5 text-[11px] font-bold text-emerald-800"></div>
+        </div>
         <div>
           <label for="wf-note" class="block text-xs font-bold text-slate-700 mb-1">ชื่อลูกค้า / จุดสังเกต (ไม่บังคับ)</label>
           <input id="wf-note" type="text" placeholder="เช่น เสื้อสีฟ้า บิลปิดไปแล้ว" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm" />
@@ -1214,8 +1246,9 @@
       <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 bg-slate-50 rounded-2xl p-3 border border-slate-200">
         <div class="sm:col-span-3">
           <label for="ab-ticket-no" class="block text-xs font-bold text-slate-700 mb-1">เลขตั๋ว (00–99)</label>
-          <div class="flex items-center gap-2">
-            <input id="ab-ticket-no" type="text" inputmode="numeric" maxlength="2" placeholder="00-99" oninput="onActivityTicketInput()" onblur="normalizeActivityTicketInput()" class="w-full min-h-[44px] px-3 rounded-xl border border-fuchsia-300 bg-white text-lg font-extrabold text-center text-fuchsia-800 tracking-wider tabular-nums" />
+          <div class="flex items-center gap-1.5">
+            <input id="ab-ticket-no" type="text" inputmode="numeric" maxlength="2" placeholder="00-99" oninput="onActivityTicketInput()" onblur="normalizeActivityTicketInput()" class="w-full min-h-[44px] px-2 rounded-xl border border-fuchsia-300 bg-white text-lg font-extrabold text-center text-fuchsia-800 tracking-wider tabular-nums" />
+            <button type="button" onclick="openTicketPicker('activity_bill')" title="เลือกจากตาราง 00–99" class="min-h-[44px] px-2.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-700 text-white text-xs font-bold cursor-pointer shrink-0">ตาราง</button>
           </div>
           <div id="ab-ticket-repeat-badge" class="hidden mt-1.5 px-2.5 py-1 rounded-lg bg-amber-100 border border-amber-300 text-[11px] font-bold text-amber-900 text-center"></div>
         </div>
@@ -1236,6 +1269,20 @@
         <div class="sm:col-span-6">
           <label for="ab-note" class="block text-xs font-bold text-slate-700 mb-1">หมายเหตุ (ไม่บังคับ)</label>
           <input id="ab-note" type="text" placeholder="รายละเอียดเพิ่มเติม..." class="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-sm" />
+        </div>
+        <div class="sm:col-span-12 pt-1">
+          <label class="block text-xs font-bold text-slate-700 mb-1">📸 ถ่าย/อัปโหลดรูปมอบรางวัล (ไม่บังคับ • ซิงก์เก็บลง Google Drive)</label>
+          <div class="flex flex-wrap items-center gap-2">
+            <label class="min-h-[40px] px-3 py-1.5 rounded-xl bg-white border border-fuchsia-300 hover:bg-fuchsia-50 text-fuchsia-800 text-xs font-bold cursor-pointer inline-flex items-center gap-1.5">
+              <span>📷 ถ่ายรูป / เลือกรูป</span>
+              <input id="ab-handover-file" type="file" accept="image/*" capture="environment" onchange="handleActivityHandoverFile(event)" class="hidden" />
+            </label>
+            <div id="ab-handover-preview-wrap" class="hidden flex items-center gap-2">
+              <img id="ab-handover-preview" src="" alt="รูปมอบรางวัล" class="w-12 h-12 rounded-lg object-cover border border-fuchsia-200" />
+              <button type="button" onclick="clearActivityHandoverImage()" class="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer">ลบรูป</button>
+            </div>
+            <span id="ab-handover-status" class="text-[11px] text-slate-500"></span>
+          </div>
         </div>
       </div>
 
@@ -1333,7 +1380,32 @@
     </div>
   </div>
 
-<script src="assets/js/app.js?v=20261224-2"></script>
+  <!-- Modal: ตารางเลือกเลขตั๋ว 00–99 (ใช้ร่วมกันทุกหน้า) -->
+  <div id="modal-ticket-picker" class="fixed inset-0 z-[70] hidden modal-backdrop flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-4 sm:p-5 shadow-2xl space-y-3 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 id="tp-title" class="text-base font-extrabold text-slate-900">🎟️ เลือกเลขตั๋ว (00–99)</h3>
+          <p id="tp-subtitle" class="text-xs text-slate-500 mt-0.5"></p>
+        </div>
+        <button type="button" onclick="closeModal('modal-ticket-picker')" class="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 text-2xl font-bold cursor-pointer">×</button>
+      </div>
+      <div class="flex flex-wrap gap-2 text-[10px] font-bold text-slate-600">
+        <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-fuchsia-600 inline-block"></span> กำลังเลือก</span>
+        <span id="tp-legend-secondary" class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-slate-200 border border-slate-300 inline-block"></span> ใช้แล้ววันนี้ (ล็อก)</span>
+      </div>
+      <div id="tp-grid" class="grid grid-cols-5 sm:grid-cols-10 gap-1.5"></div>
+      <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+        <button type="button" onclick="clearTicketPickerSelection()" class="min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer">ล้างที่เลือก</button>
+        <div class="flex gap-2">
+          <button type="button" onclick="confirmEmergencyResetTickets()" class="min-h-[40px] px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold cursor-pointer">รีเซ็ตฉุกเฉิน</button>
+          <button type="button" onclick="applyTicketPickerSelection()" class="min-h-[40px] px-4 py-1.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-700 text-white text-xs font-extrabold cursor-pointer">ยืนยัน</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script src="assets/js/app.js?v=20261224-5"></script>
   <!-- Modal: ชำระเงินบางรายการ (เลือกเป็นรายการ) -->
   <div id="modal-partial-pay" class="fixed inset-0 z-[56] hidden modal-backdrop flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
@@ -1396,7 +1468,7 @@
             </div>
           </div>
           <label class="flex items-center gap-2 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-xl p-2.5 cursor-pointer">
-            <input id="rs-record-expense" type="checkbox" checked class="w-4 h-4 accent-brand-600" />
+            <input id="rs-record-expense" type="checkbox" class="w-4 h-4 accent-brand-600" />
             <span>บันทึกเป็นรายจ่ายวันนี้ให้อัตโนมัติ (ตามราคาทุนรวม)</span>
           </label>
         </div>
