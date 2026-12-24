@@ -516,7 +516,10 @@
               <p class="text-[11px] text-slate-500">ยอดรวม</p>
               <p id="op-cart-total" class="text-lg font-extrabold text-brand-700 tabular-nums">฿0</p>
             </div>
-            <button id="op-submit-btn" type="button" onclick="submitOrderPicker()" class="px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold cursor-pointer">บันทึกเข้าบิล</button>
+            <div class="flex flex-wrap items-center justify-end gap-2">
+              <button id="op-reopen-unpaid-btn" type="button" onclick="submitOrderPicker('reopen_unpaid')" class="hidden px-3 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-800 text-xs font-bold cursor-pointer">เปิดบิลเดิมไว้ก่อน (ยังไม่ชำระ)</button>
+              <button id="op-submit-btn" type="button" onclick="submitOrderPicker()" class="px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold cursor-pointer">บันทึกเข้าบิล</button>
+            </div>
           </div>
         </div>
       </div>
@@ -1405,7 +1408,7 @@
     </div>
   </div>
 
-<script src="assets/js/app.js?v=20261224-5"></script>
+<script src="assets/js/app.js?v=20261224-6"></script>
   <!-- Modal: ชำระเงินบางรายการ (เลือกเป็นรายการ) -->
   <div id="modal-partial-pay" class="fixed inset-0 z-[56] hidden modal-backdrop flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
