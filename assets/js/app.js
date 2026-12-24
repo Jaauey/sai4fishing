@@ -3,6 +3,7 @@ const DEFAULT_STATE = {
   settings: {
     pondName: 'บ่อตกปลาสาย 4 ฟิชชิ่ง',
     fishPricePerKg: 70,
+    fishCostPerKg: 0,
     freeFishKgPerRod: 1,
     webhookUrl: 'https://script.google.com/macros/s/AKfycbwvB7F66EBvbs4rlx-B3ixsAVxSa-_VP3o-nkymcMXMxeb-lkvZ5tTU2IUSAHEEVtD_hQ/exec'
   },
@@ -518,6 +519,20 @@ function calcBillOrderCost(bill) {
   return round2(orders.reduce((s, o) => s + (Math.max(0, Number(o.cost) || 0)) * (Number(o.qty) || 0), 0));
 }
 
+function calcBillFishCost(bill) {
+  const fishKg = Math.max(0, Number(bill?.fishWeightKg) || 0);
+  if (fishKg <= 0) return 0;
+  const rawFishCost = bill?.fishCostPerKg ?? appState?.settings?.fishCostPerKg;
+  const fishCostPerKg = rawFishCost === '' || rawFishCost == null || !Number.isFinite(Number(rawFishCost))
+    ? 0
+    : Math.max(0, Number(rawFishCost));
+  return round2(fishKg * fishCostPerKg);
+}
+
+function calcBillTotalCost(bill) {
+  return round2(calcBillOrderCost(bill) + calcBillFishCost(bill));
+}
+
 function switchTab(tab) {
   document.querySelectorAll('.tab-panel').forEach((p) => p.classList.add('hidden'));
   document.getElementById(`tab-${tab}`)?.classList.remove('hidden');
@@ -595,7 +610,7 @@ function getSyncedTodayTotals() {
     const sheetExpIds = new Set((sheetTodayKpi.expenseIds || []).map((id) => String(id || '').trim()).filter(Boolean));
     const unsyncedBills = paidBills.filter((b) => toLocalDateStr(b.paidAt) === today && (!b.id || !sheetBillIds.has(String(b.id).trim())));
     const localUnsyncedSales = unsyncedBills.reduce((s, b) => s + (Number(b.grandTotal) || 0), 0);
-    const localUnsyncedCost = unsyncedBills.reduce((s, b) => s + calcBillOrderCost(b), 0);
+    const localUnsyncedCost = unsyncedBills.reduce((s, b) => s + calcBillTotalCost(b), 0);
     const sheetExpSum = Number(sheetTodayKpi.totalExpenses) || 0;
     const localTodayExpSum = expenses
       .filter((e) => e.date === today)
@@ -616,7 +631,7 @@ function getSyncedTodayTotals() {
   const todayBills = paidBills.filter((b) => toLocalDateStr(b.paidAt) === today);
   return {
     todaySales: round2(todayBills.reduce((s, b) => s + (Number(b.grandTotal) || 0), 0)),
-    todayCost: round2(todayBills.reduce((s, b) => s + calcBillOrderCost(b), 0)),
+    todayCost: round2(todayBills.reduce((s, b) => s + calcBillTotalCost(b), 0)),
     todayExpenses: round2(expenses.filter((e) => e.date === today).reduce((s, e) => s + (Number(e.amount) || 0), 0))
   };
 }
@@ -1479,6 +1494,7 @@ function createNewBill() {
         ],
         fishWeightKg: 0,
         fishPricePerKg: appState.settings.fishPricePerKg,
+        fishCostPerKg: appState.settings.fishCostPerKg ?? 0,
         freeFishKgPerRod: appState.settings.freeFishKgPerRod,
         discount: 0
       };
@@ -2004,6 +2020,8 @@ function submitWeighFish(mode = 'instant') {
         fishOnlyRodCount: fc.fishOnlyRodCount,
         orders: paidOrders,
         fishWeightKg: fc.fishWeightKg,
+        fishPricePerKg: fc.fishPricePerKg,
+        fishCostPerKg: appState.settings.fishCostPerKg ?? 0,
         rodTotal: 0,
         orderTotal: fc.orderTotal,
         orderCost: fc.orderCost,
@@ -3020,7 +3038,7 @@ function renderHistory() {
   const useSummaryCards = activeSheetKpi && pmQ === 'all' && !searchQ;
   const billCountVal = useSummaryCards ? (Number(activeSheetKpi.billCount) || list.length) : list.length;
   const totalAmt = useSummaryCards ? round2(activeSheetKpi.grandTotal) : round2(list.reduce((s, b) => s + (Number(b.grandTotal) || 0), 0));
-  const totalProductCost = useSummaryCards ? round2(activeSheetKpi.totalProductCost) : round2(list.reduce((s, b) => s + calcBillOrderCost(b), 0));
+  const totalProductCost = useSummaryCards ? round2(activeSheetKpi.totalProductCost) : round2(list.reduce((s, b) => s + calcBillTotalCost(b), 0));
   const totalProfitAfterCost = useSummaryCards ? round2(activeSheetKpi.grossProfit) : round2(totalAmt - totalProductCost);
   const cashAmt = useSummaryCards ? round2(activeSheetKpi.cashTotal) : round2(list.reduce((s, b) => s + calcBillPaymentBreakdown(b).cash, 0));
   const transferAmt = useSummaryCards ? round2(activeSheetKpi.transferTotal) : round2(list.reduce((s, b) => s + calcBillPaymentBreakdown(b).transfer, 0));
@@ -3028,7 +3046,7 @@ function renderHistory() {
   document.getElementById('history-summary-cards').innerHTML = `
     <div class="bg-white rounded-2xl border border-slate-200 p-3"><p class="text-[11px] text-slate-500">จำนวนบิล</p><p class="text-lg font-extrabold mt-1">${billCountVal}</p></div>
     <div class="bg-white rounded-2xl border border-slate-200 p-3"><p class="text-[11px] text-slate-500">ยอดขายรวม</p><p class="text-lg font-extrabold text-brand-700 tabular-nums mt-1">${formatCurrency(totalAmt)}</p></div>
-    <div class="bg-rose-50/70 rounded-2xl border border-rose-200 p-3"><p class="text-[11px] text-rose-700">ต้นทุนสินค้า</p><p class="text-lg font-extrabold text-rose-700 tabular-nums mt-1">${formatCurrency(totalProductCost)}</p></div>
+    <div class="bg-rose-50/70 rounded-2xl border border-rose-200 p-3"><p class="text-[11px] text-rose-700">ต้นทุนสินค้า + ปลา</p><p class="text-lg font-extrabold text-rose-700 tabular-nums mt-1">${formatCurrency(totalProductCost)}</p></div>
     <div class="bg-emerald-50/70 rounded-2xl border border-emerald-200 p-3"><p class="text-[11px] text-emerald-700">กำไร (หักต้นทุน)</p><p class="text-lg font-extrabold text-emerald-800 tabular-nums mt-1">${formatCurrency(totalProfitAfterCost)}</p></div>
     <div class="bg-white rounded-2xl border border-slate-200 p-3"><p class="text-[11px] text-slate-500">เงินสด</p><p class="text-lg font-extrabold tabular-nums mt-1">${formatCurrency(cashAmt)}</p></div>
     <div class="bg-white rounded-2xl border border-slate-200 p-3"><p class="text-[11px] text-slate-500">โอนเงิน / QR</p><p class="text-lg font-extrabold tabular-nums mt-1">${formatCurrency(transferAmt)}</p></div>
@@ -3255,7 +3273,7 @@ function getClosePondPayload(dateStr) {
   const bills = (appState.paidBills || []).filter((b) => toLocalDateStr(b.paidAt) === dateStr);
   const exps = (appState.expenses || []).filter((e) => e.date === dateStr);
   const totalSales = round2(bills.reduce((s, b) => s + (Number(b.grandTotal) || 0), 0));
-  const totalProductCost = round2(bills.reduce((s, b) => s + calcBillOrderCost(b), 0));
+  const totalProductCost = round2(bills.reduce((s, b) => s + calcBillTotalCost(b), 0));
   const grossProfit = round2(totalSales - totalProductCost);
   const totalExpenses = round2(exps.reduce((s, e) => s + (Number(e.amount) || 0), 0));
   const netProfit = round2(grossProfit - totalExpenses);
@@ -3265,7 +3283,7 @@ function getClosePondPayload(dateStr) {
   const transferTotal = round2(bills.reduce((s, b) => s + calcBillPaymentBreakdown(b).transfer, 0));
   const otherTotal = round2(bills.reduce((s, b) => s + calcBillPaymentBreakdown(b).other, 0));
   const billDetails = bills.map((b) => {
-    const orderCost = calcBillOrderCost(b);
+    const orderCost = calcBillTotalCost(b);
     const grandTotal = Number(b.grandTotal) || 0;
     const profit = round2(grandTotal - orderCost);
     const bd = calcBillPaymentBreakdown(b);
@@ -5833,6 +5851,8 @@ function openSettingsModal() {
   if (verEl) verEl.textContent = `เวอร์ชันเว็บ ${APP_VERSION} • อัปเดต ${APP_UPDATED_AT}`;
   document.getElementById('set-pond-name').value = appState.settings.pondName || '';
   document.getElementById('set-fish-price').value = String(appState.settings.fishPricePerKg ?? 70);
+  const fishCostEl = document.getElementById('set-fish-cost-per-kg');
+  if (fishCostEl) fishCostEl.value = String(appState.settings.fishCostPerKg ?? 0);
   document.getElementById('set-free-fish-per-rod').value = String(appState.settings.freeFishKgPerRod ?? 1);
   const urlEl = document.getElementById('set-webhook-url');
   if (urlEl) urlEl.value = appState.settings.webhookUrl || '';
@@ -5851,8 +5871,10 @@ function openSettingsModal() {
 function saveSettings() {
   appState.settings.pondName = (document.getElementById('set-pond-name').value || '').trim() || 'บ่อตกปลา';
   const rawFishPrice = document.getElementById('set-fish-price').value;
+  const rawFishCost = document.getElementById('set-fish-cost-per-kg')?.value ?? '';
   const rawFreeFish = document.getElementById('set-free-fish-per-rod').value;
   appState.settings.fishPricePerKg = rawFishPrice === '' ? 0 : Math.max(0, Number(rawFishPrice) || 0);
+  appState.settings.fishCostPerKg = rawFishCost === '' ? 0 : Math.max(0, Number(rawFishCost) || 0);
   appState.settings.freeFishKgPerRod = rawFreeFish === '' ? 0 : Math.max(0, Number(rawFreeFish) || 0);
   const urlEl = document.getElementById('set-webhook-url');
   if (urlEl) appState.settings.webhookUrl = urlEl.value.trim();
@@ -5880,6 +5902,7 @@ function confirmLoadSampleData() {
     orders: [{ productId: 'p-1', name: 'รำหอมสูตรบ่อ', price: 30, qty: 2 }],
     fishWeightKg: 3.5,
     fishPricePerKg: appState.settings.fishPricePerKg,
+    fishCostPerKg: appState.settings.fishCostPerKg ?? 0,
     freeFishKgPerRod: appState.settings.freeFishKgPerRod,
     discount: 0
   };
