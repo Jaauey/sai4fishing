@@ -3037,8 +3037,8 @@ function renderHistory() {
   document.getElementById('history-bills-list').innerHTML = list.length === 0
     ? '<div class="bg-white rounded-2xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-400">ไม่พบบิลที่ชำระแล้ว</div>'
     : list.map((b) => `
-      <button type="button" data-bill-id="${escapeHtml(b.id)}" onclick="openPaidBillDetailModal(this.dataset.billId)" class="w-full text-left bg-white rounded-2xl border border-slate-200 hover:border-brand-400 hover:bg-brand-50/30 p-3.5 flex flex-wrap items-center justify-between gap-2 transition cursor-pointer">
-        <div class="min-w-0">
+      <button type="button" data-bill-id="${escapeHtml(b.id)}" onclick="openPaidBillDetailModal(this.dataset.billId)" class="w-full text-left bg-white rounded-2xl border border-slate-200 hover:border-brand-400 hover:bg-brand-50/30 p-3.5 flex items-center justify-between gap-3 transition cursor-pointer">
+        <div class="flex-1 min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
             <span class="text-xs font-extrabold text-brand-700">#${escapeHtml(b.billNo)}</span>
             ${b.isWalkin ? `<span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[10px] font-bold">${escapeHtml(getWalkinBadgeLabel(b))}</span>` : ''}
