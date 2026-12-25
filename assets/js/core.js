@@ -604,7 +604,7 @@ function getSyncedTodayTotals() {
   if (sheetTodayKpi && sheetTodayKpi.date === today) {
     const sheetBillIds = new Set((sheetTodayKpi.billIds || []).map((id) => String(id || '').trim()).filter(Boolean));
     const sheetExpIds = new Set((sheetTodayKpi.expenseIds || []).map((id) => String(id || '').trim()).filter(Boolean));
-    const unsyncedBills = paidBills.filter((b) => toLocalDateStr(b.paidAt) === today && (!b.id || !sheetBillIds.has(String(b.id).trim())));
+    const unsyncedBills = paidBills.filter((b) => !b.voided && toLocalDateStr(b.paidAt) === today && (!b.id || !sheetBillIds.has(String(b.id).trim())));
     const localUnsyncedSales = unsyncedBills.reduce((s, b) => s + (Number(b.grandTotal) || 0), 0);
     const localUnsyncedCost = unsyncedBills.reduce((s, b) => s + calcBillTotalCost(b), 0);
     const sheetExpSum = Number(sheetTodayKpi.totalExpenses) || 0;

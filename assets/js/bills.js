@@ -1655,3 +1655,44 @@ function confirmAssignBill(sourceBillId, targetBillId) {
   setBillFilter(billFilter);
   showToast(`ย้ายรายการเข้าบิล #${target.billNo} เรียบร้อย`);
 }
+
+function reopenPaidBill(billId) {
+  const id = String(billId || '').trim();
+  if (!id) return;
+  const pIdx = (appState.paidBills || []).findIndex((b) => String(b.id) === id);
+  if (pIdx < 0) {
+    showToast('ไม่พบบิลนี้ในรายการวันนี้');
+    return;
+  }
+  const bill = appState.paidBills[pIdx];
+  if (bill.fromSheet || bill.voided || toLocalDateStr(bill.paidAt) !== getTodayDateStr()) {
+    showToast('เปิดบิลอีกครั้งได้เฉพาะบิลของวันนี้ที่ยังไม่ถูกยกเลิก');
+    return;
+  }
+  openConfirmDialog(
+    'เปิดบิลอีกครั้ง',
+    `ต้องการย้ายบิล #${bill.billNo || '-'} (${bill.customerName || 'ลูกค้า'}) กลับไปหน้าบิลที่เปิดอยู่หรือไม่? ประวัติการชำระเดิมจะยังคงอยู่ครบ`,
+    () => {
+      const idxNow = (appState.paidBills || []).findIndex((b) => String(b.id) === id);
+      if (idxNow < 0) return;
+      const targetBill = appState.paidBills.splice(idxNow, 1)[0];
+      if (!Array.isArray(targetBill.paymentLogs)) targetBill.paymentLogs = [];
+      delete targetBill.paidAt;
+      targetBill.reopenedAt = new Date().toISOString();
+      if (!Array.isArray(appState.activeBills)) appState.activeBills = [];
+      appState.activeBills.unshift(targetBill);
+      saveState();
+      closeModal('modal-paid-bill-detail');
+      renderHeaderAndKPIs();
+      renderHistory();
+      if (typeof setBillFilter === 'function') setBillFilter('all');
+      switchTab('bills');
+      selectedBillId = targetBill.id;
+      if (typeof renderBillsList === 'function') renderBillsList();
+      if (typeof renderActiveBillDetail === 'function') renderActiveBillDetail();
+      showToast(`เปิดบิล #${targetBill.billNo || '-'} อีกครั้งเรียบร้อย`);
+    },
+    '🔄 เปิดบิลอีกครั้ง',
+    false
+  );
+}

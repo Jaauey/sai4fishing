@@ -290,6 +290,14 @@ function openPaidBillDetailModal(billId) {
     const canEditTickets = !b.fromSheet && (appState.paidBills || []).some((x) => String(x.id) === String(b.id));
     editTicketsBtn.classList.toggle('hidden', !canEditTickets);
   }
+  const reopenBtn = document.getElementById('pbd-reopen-bill-btn');
+  if (reopenBtn) {
+    const canReopen = !b.fromSheet
+      && !b.voided
+      && toLocalDateStr(b.paidAt) === getTodayDateStr()
+      && (appState.paidBills || []).some((x) => String(x.id) === String(b.id));
+    reopenBtn.classList.toggle('hidden', !canReopen);
+  }
   document.getElementById('pbd-spot').textContent = b.spot || '';
   document.getElementById('pbd-customer-name').textContent = b.customerName || 'ลูกค้า';
   const paidTime = b.fromSheet ? (b.paidTime || '') : formatTimeTH(b.paidAt);
