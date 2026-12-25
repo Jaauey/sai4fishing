@@ -163,7 +163,7 @@ function renderWalkinOrderTicketSummary() {
   }
 }
 
-function openTicketPicker(mode) {
+function openTicketPicker(mode, targetBillId = null) {
   const titleEl = document.getElementById('tp-title');
   const subEl = document.getElementById('tp-subtitle');
   const legendEl = document.getElementById('tp-legend-secondary');
@@ -185,6 +185,32 @@ function openTicketPicker(mode) {
     if (titleEl) titleEl.textContent = isWalkinOrder ? 'เลือกเลขตั๋ว (สินค้าไม่ระบุบิลวันนี้)' : 'เลือกเลขตั๋ว (ชั่งปลาออกวันนี้)';
     if (subEl) subEl.textContent = 'ไฮไลต์เฉพาะบิลของวันนี้เท่านั้น — เลือกตั๋วบิลที่ปิดแล้วเพื่อดึงมาเปิดใหม่';
     if (legendEl) legendEl.innerHTML = '<span class="w-3 h-3 rounded bg-amber-100 border border-amber-400 inline-block"></span> บิลวันนี้';
+  } else if (mode === 'edit_paid_bill' || mode === 'edit_active_bill') {
+    const listRef = mode === 'edit_active_bill' ? (appState.activeBills || []) : (appState.paidBills || []);
+    const targetBill = listRef.find((x) => String(x.id) === String(targetBillId));
+    if (!targetBill) {
+      showToast('ไม่พบข้อมูลบิลที่ต้องการแก้ไขเลขตั๋ว', 'error');
+      return;
+    }
+    const existingTickets = normalizeTicketArray(targetBill.ticketNumbers);
+    const rodCount = Array.isArray(targetBill.rods) ? targetBill.rods.reduce((s, r) => s + (Number(r.qty) || 0), 0) : 0;
+    const maxCount = rodCount > 0 ? Math.max(rodCount, existingTickets.length) : 20;
+    const billDate = mode === 'edit_active_bill'
+      ? (targetBill.openedAt ? toLocalDateStr(targetBill.openedAt) : today)
+      : toLocalDateStr(targetBill.paidAt);
+    ticketPickerState = {
+      mode,
+      targetBillId: String(targetBill.id),
+      billDate,
+      originalTickets: [...existingTickets],
+      selected: [...existingTickets],
+      maxCount
+    };
+    if (titleEl) titleEl.textContent = `แก้ไขเลขตั๋ว (บิล #${targetBill.billNo || '-'})`;
+    if (subEl) subEl.textContent = rodCount > 0
+      ? `เลือกได้สูงสุด ${maxCount} ใบตามจำนวนคันเบ็ด${billDate === today ? ' • ล็อกเลขที่บิลอื่นใช้วันนี้' : ''}`
+      : `เลือกได้สูงสุด ${maxCount} ใบ${billDate === today ? ' • ล็อกเลขที่บิลอื่นใช้วันนี้' : ''}`;
+    if (legendEl) legendEl.innerHTML = '<span class="w-3 h-3 rounded bg-slate-200 border border-slate-300 inline-block"></span> บิลอื่นใช้อยู่ (ล็อก)';
   } else {
     const curVal = padTicket2(document.getElementById('ab-ticket-no')?.value || '');
     ticketPickerState = { mode: 'activity_bill', selected: curVal ? [curVal] : [], maxCount: 1 };
@@ -215,6 +241,15 @@ function renderTicketPickerGrid() {
 
     if (mode === 'new_bill') {
       const isLocked = usedSet.has(num) && !isSelected;
+      if (isSelected) {
+        cls = 'bg-emerald-600 border-emerald-700 text-white shadow-sm cursor-pointer';
+      } else if (isLocked) {
+        cls = 'bg-slate-200 border-slate-300 text-slate-400 cursor-not-allowed opacity-70';
+        disabledAttr = 'disabled';
+      }
+    } else if (mode === 'edit_paid_bill' || mode === 'edit_active_bill') {
+      const origSet = new Set(ticketPickerState.originalTickets || []);
+      const isLocked = ticketPickerState.billDate === today && usedSet.has(num) && !origSet.has(num) && !isSelected;
       if (isSelected) {
         cls = 'bg-emerald-600 border-emerald-700 text-white shadow-sm cursor-pointer';
       } else if (isLocked) {
@@ -260,6 +295,13 @@ function toggleTicketPickerNumber(num) {
       showToast(`เลขตั๋ว #${clean} ถูกใช้งานไปแล้วในวันนี้`, 'error');
       return;
     }
+    if ((mode === 'edit_paid_bill' || mode === 'edit_active_bill') && ticketPickerState.billDate === getTodayDateStr()) {
+      const origSet = new Set(ticketPickerState.originalTickets || []);
+      if (findTodayUsedTicketSet(getTodayDateStr()).has(clean) && !origSet.has(clean)) {
+        showToast(`เลขตั๋ว #${clean} ถูกบิลอื่นใช้อยู่ในวันนี้`, 'error');
+        return;
+      }
+    }
     if (mode === 'activity_bill') {
       ticketPickerState.selected = [clean];
     } else if (ticketPickerState.selected.length >= maxCount) {
@@ -289,6 +331,43 @@ function applyTicketPickerSelection() {
   } else if (mode === 'walkin_order') {
     walkinOrderTickets = normalizeTicketArray(selected);
     renderWalkinOrderTicketSummary();
+  } else if (mode === 'edit_paid_bill' || mode === 'edit_active_bill') {
+    const isActive = mode === 'edit_active_bill';
+    const listRef = isActive ? (appState.activeBills || []) : (appState.paidBills || []);
+    const targetBill = listRef.find((x) => String(x.id) === String(ticketPickerState.targetBillId));
+    if (!targetBill) {
+      closeModal('modal-ticket-picker');
+      showToast('ไม่พบข้อมูลบิลที่ต้องการแก้ไข', 'error');
+      return;
+    }
+    const newTickets = normalizeTicketArray(selected);
+    const oldTickets = normalizeTicketArray(targetBill.ticketNumbers);
+    const bDate = isActive
+      ? (targetBill.openedAt ? toLocalDateStr(targetBill.openedAt) : getTodayDateStr())
+      : toLocalDateStr(targetBill.paidAt);
+    if (bDate === getTodayDateStr()) {
+      if (typeof releaseTodayTickets === 'function' && oldTickets.length > 0) {
+        releaseTodayTickets(oldTickets, bDate);
+      }
+      if (newTickets.length > 0) {
+        registerTodayTickets(newTickets, bDate);
+      }
+    }
+    targetBill.ticketNumbers = newTickets;
+    saveState();
+    closeModal('modal-ticket-picker');
+    if (isActive) {
+      renderBillsList();
+      renderHeaderAndKPIs();
+    } else {
+      renderHistory();
+      renderHeaderAndKPIs();
+      if (typeof openPaidBillDetailModal === 'function') openPaidBillDetailModal(targetBill.id);
+    }
+    showToast(newTickets.length > 0
+      ? `อัปเดตเลขตั๋วบิล #${targetBill.billNo || '-'} เป็น ${formatTicketList(newTickets)} เรียบร้อย`
+      : `ล้างเลขตั๋วบิล #${targetBill.billNo || '-'} เรียบร้อย`);
+    return;
   } else {
     const tInput = document.getElementById('ab-ticket-no');
     if (tInput) tInput.value = selected[0] || '';

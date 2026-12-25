@@ -41,6 +41,11 @@ function normalizeSheetBillRow(row) {
     receiptImageUrl: String(row.receiptImageUrl || '').trim(),
     slipImageUrl: String(row.slipImageUrl || (slipUrls.length > 0 ? slipUrls[slipUrls.length - 1] : '') || '').trim(),
     slipImageUrls: slipUrls,
+    ticketNumbers: normalizeTicketArray(
+      Array.isArray(row.ticketNumbers)
+        ? row.ticketNumbers
+        : String(row.ticketNumbersText || row.ticketNumbers || '').split(/[\s,]+/).filter(Boolean)
+    ),
     paymentRounds: rounds,
     dateStr,
     fromSheet: true
@@ -115,7 +120,7 @@ function renderHistory() {
     const bDate = b.fromSheet ? (b.dateStr || toLocalDateStr(b.paidAt)) : toLocalDateStr(b.paidAt);
     if (dateQ && bDate !== dateQ) return false;
     if (pmQ !== 'all' && b.paymentMethod !== pmQ) return false;
-    if (searchQ && !`${b.billNo || ''} ${b.customerName || ''}`.toLowerCase().includes(searchQ)) return false;
+    if (searchQ && !`${b.billNo || ''} ${b.customerName || ''} ${formatTicketList(b.ticketNumbers)}`.toLowerCase().includes(searchQ)) return false;
     return true;
   });
   const activeSheetKpi = (sheetHistoryActive && sheetHistorySummary && (!dateQ || sheetHistorySummary.date === dateQ)) ? sheetHistorySummary : null;
@@ -165,6 +170,7 @@ function renderHistory() {
         <div class="flex-1 min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
             <span class="text-xs font-extrabold text-brand-700">#${escapeHtml(b.billNo)}</span>
+            ${normalizeTicketArray(b.ticketNumbers).length > 0 ? `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-extrabold tabular-nums">🎟️ ${escapeHtml(formatTicketList(b.ticketNumbers))}</span>` : ''}
             ${b.isWalkin ? `<span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[10px] font-bold">${escapeHtml(getWalkinBadgeLabel(b))}</span>` : ''}
             <span class="text-[11px] text-slate-400">${toLocalDateStr(b.paidAt)} • ${paymentMethodLabel(b.paymentMethod)}</span>
           </div>
@@ -253,6 +259,22 @@ function openPaidBillDetailModal(billId) {
     badge.classList.remove('hidden');
   } else {
     badge.classList.add('hidden');
+  }
+  const ticketBadgeEl = document.getElementById('pbd-ticket-badge');
+  const normTickets = normalizeTicketArray(b.ticketNumbers);
+  if (ticketBadgeEl) {
+    if (normTickets.length > 0) {
+      ticketBadgeEl.textContent = `🎟️ ${formatTicketList(normTickets)}`;
+      ticketBadgeEl.classList.remove('hidden');
+    } else {
+      ticketBadgeEl.classList.add('hidden');
+      ticketBadgeEl.textContent = '';
+    }
+  }
+  const editTicketsBtn = document.getElementById('pbd-edit-tickets-btn');
+  if (editTicketsBtn) {
+    const canEditTickets = !b.fromSheet && (appState.paidBills || []).some((x) => String(x.id) === String(b.id));
+    editTicketsBtn.classList.toggle('hidden', !canEditTickets);
   }
   document.getElementById('pbd-spot').textContent = b.spot || '';
   document.getElementById('pbd-customer-name').textContent = b.customerName || 'ลูกค้า';

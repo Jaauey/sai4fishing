@@ -729,7 +729,7 @@ function renderBillsList() {
     if (billFilter === 'with-orders' && !hasOrders) return false;
     if (billFilter === 'rods-only' && (hasOrders || rodCount === 0)) return false;
     if (billFilter === 'unassigned' && !isUnassigned) return false;
-    if (q && !`${b.billNo || ''} ${b.customerName || ''} ${b.spot || ''}`.toLowerCase().includes(q)) return false;
+    if (q && !`${b.billNo || ''} ${b.customerName || ''} ${b.spot || ''} ${formatTicketList(b.ticketNumbers)}`.toLowerCase().includes(q)) return false;
     return true;
   });
 
@@ -751,6 +751,7 @@ function renderBillsList() {
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-1.5 flex-wrap">
             <span class="text-xs font-extrabold text-brand-700">#${escapeHtml(b.billNo || '001')}</span>
+            ${normalizeTicketArray(b.ticketNumbers).length > 0 ? `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-extrabold tabular-nums">🎟️ ${escapeHtml(formatTicketList(b.ticketNumbers))}</span>` : ''}
             ${isUnassigned ? '<span class="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-700 text-[10px] font-bold">รอระบุบิล</span>' : ''}
           </div>
           <span class="text-sm font-extrabold text-slate-900 tabular-nums">${formatCurrency(t.grandTotal)}</span>
@@ -790,6 +791,7 @@ function renderBillDetail() {
         <div>
           <div class="flex items-center gap-2 flex-wrap">
             <span class="px-2.5 py-0.5 rounded-lg bg-brand-100 text-brand-800 text-xs font-extrabold">#${escapeHtml(bill.billNo || '001')}</span>
+            ${normalizeTicketArray(bill.ticketNumbers).length > 0 ? `<span class="px-2.5 py-0.5 rounded-lg bg-amber-100 text-amber-800 border border-amber-300 text-xs font-extrabold tabular-nums">🎟️ ${escapeHtml(formatTicketList(bill.ticketNumbers))}</span>` : ''}
             ${isUnassigned ? '<span class="px-2.5 py-0.5 rounded-lg bg-indigo-100 text-indigo-800 text-xs font-bold">รอระบุบิล</span>' : ''}
             ${bill.spot ? `<span class="text-xs font-semibold text-slate-500">${escapeHtml(bill.spot)}</span>` : ''}
           </div>
@@ -798,6 +800,7 @@ function renderBillDetail() {
         </div>
         <div class="flex flex-wrap gap-2 w-full sm:w-auto">
           <button type="button" onclick="openOrderPickerForBill('${bill.id}')" class="flex-1 sm:flex-none min-h-[44px] px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold cursor-pointer transition">+ สั่งของเพิ่ม</button>
+          <button type="button" onclick="openTicketPicker('edit_active_bill', '${bill.id}')" class="flex-1 sm:flex-none min-h-[44px] px-4 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-900 text-sm font-bold cursor-pointer transition">🎟️ แก้ไขตั๋ว</button>
           <button type="button" onclick="openPartialPayModal('${bill.id}')" class="flex-1 sm:flex-none min-h-[44px] px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold cursor-pointer transition">🧾 ชำระบางรายการ</button>
           ${isUnassigned ? `<button type="button" onclick="openAssignBillModal('${bill.id}')" class="flex-1 sm:flex-none min-h-[44px] px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold cursor-pointer transition">ย้ายเข้าบิลลูกค้า</button>` : ''}
           <button type="button" onclick="openCheckoutModal('${bill.id}')" class="flex-1 sm:flex-none min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold cursor-pointer transition">💰 ชำระเงิน / ปิดบิล</button>
