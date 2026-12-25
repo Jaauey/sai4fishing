@@ -830,13 +830,17 @@ let cancelTargetBillId = null;
 
 function revertBillSalesFromStock(bill) {
   if (!bill || !Array.isArray(bill.orders) || !bill.orders.length) return;
+  const hasPerOrderTracking = bill.orders.some((o) => o && o.stockAppliedQty !== undefined);
   let changed = false;
   bill.orders.forEach((o) => {
-    const qty = Number(o.qty) || 0;
+    const qty = hasPerOrderTracking
+      ? Math.max(0, Number(o.stockAppliedQty) || 0)
+      : Math.max(0, Number(o.qty) || 0);
     if (qty <= 0) return;
     const p = (appState.products || []).find((x) => (o.productId && x.id === o.productId) || String(x.name || '').trim() === String(o.name || '').trim());
     if (p) {
       p.soldQty = Math.max(0, (Number(p.soldQty) || 0) - qty);
+      o.stockAppliedQty = 0;
       changed = true;
     }
   });
@@ -877,17 +881,21 @@ function setCancelBillStatus(msg, isError = false) {
 }
 
 function openCancelPaidBillModal(billId) {
+  const activeMatch = (appState.activeBills || []).find((x) => String(x.id) === String(billId));
   const b = (appState.paidBills || []).find((x) => String(x.id) === String(billId))
+    || activeMatch
     || (sheetHistoryBills || []).find((x) => String(x.id) === String(billId));
   if (!b) {
     showToast('ไม่พบข้อมูลบิลที่ต้องการยกเลิก', 'error');
     return;
   }
   cancelTargetBillId = String(b.id);
-  const bDate = b.fromSheet ? (b.dateStr || toLocalDateStr(b.paidAt)) : toLocalDateStr(b.paidAt);
+  const isFromActive = !!activeMatch && !(appState.paidBills || []).some((x) => String(x.id) === String(billId));
+  const bDate = b.fromSheet ? (b.dateStr || toLocalDateStr(b.paidAt)) : toLocalDateStr(b.paidAt || b.openedAt || new Date().toISOString());
+  const displayTotal = isFromActive && typeof calcBillTotals === 'function' ? calcBillTotals(b).grandTotal : (Number(b.grandTotal) || 0);
   const sumEl = document.getElementById('cb-bill-summary');
   if (sumEl) {
-    sumEl.textContent = `บิล #${b.billNo || '-'} • ${b.customerName || 'ลูกค้า'} • ${formatCurrency(b.grandTotal)} • ${bDate}`;
+    sumEl.textContent = `บิล #${b.billNo || '-'} • ${b.customerName || 'ลูกค้า'} • ${formatCurrency(displayTotal)} • ${bDate}${isFromActive ? ' (มีรายการชำระแล้ว — จะย้ายไปรายการยกเลิก)' : ''}`;
   }
   const inp = document.getElementById('cb-token-input');
   if (inp) {
@@ -905,8 +913,11 @@ async function confirmCancelPaidBill() {
   const billId = cancelTargetBillId;
   if (!billId) return;
   const localIdx = (appState.paidBills || []).findIndex((x) => String(x.id) === billId);
+  const activeIdx = (appState.activeBills || []).findIndex((x) => String(x.id) === billId);
   const sheetIdx = (sheetHistoryBills || []).findIndex((x) => String(x.id) === billId);
-  const b = (localIdx >= 0 ? appState.paidBills[localIdx] : null) || (sheetIdx >= 0 ? sheetHistoryBills[sheetIdx] : null);
+  const b = (localIdx >= 0 ? appState.paidBills[localIdx] : null)
+    || (activeIdx >= 0 ? appState.activeBills[activeIdx] : null)
+    || (sheetIdx >= 0 ? sheetHistoryBills[sheetIdx] : null);
   if (!b) {
     setCancelBillStatus('ไม่พบบิลนี้ในระบบแล้ว', true);
     return;
@@ -924,7 +935,7 @@ async function confirmCancelPaidBill() {
 
   let sheetResultText = '';
   try {
-    const bDate = b.fromSheet ? (b.dateStr || toLocalDateStr(b.paidAt)) : toLocalDateStr(b.paidAt);
+    const bDate = b.fromSheet ? (b.dateStr || toLocalDateStr(b.paidAt)) : toLocalDateStr(b.paidAt || b.openedAt || new Date().toISOString());
     if (webhookUrl) {
       const res = await fetch(webhookUrl, {
         method: 'POST',
@@ -956,6 +967,31 @@ async function confirmCancelPaidBill() {
       if (bDate === getTodayDateStr() && Array.isArray(target.ticketNumbers) && target.ticketNumbers.length) {
         releaseTodayTickets(target.ticketNumbers, bDate);
       }
+    } else if (activeIdx >= 0) {
+      const target = appState.activeBills.splice(activeIdx, 1)[0];
+      const totals = typeof calcBillTotals === 'function' ? calcBillTotals(target) : {};
+      const shouldRevertStock = !!target.reopenedAt
+        || (Array.isArray(target.orders) && target.orders.some((o) => (Number(o.stockAppliedQty) || 0) > 0));
+      if (shouldRevertStock) {
+        revertBillSalesFromStock(target);
+      }
+      if (bDate === getTodayDateStr() && Array.isArray(target.ticketNumbers) && target.ticketNumbers.length) {
+        releaseTodayTickets(target.ticketNumbers, bDate);
+      }
+      const voidedEntry = {
+        ...target,
+        rodTotal: totals.rodTotal != null ? totals.rodTotal : (Number(target.rodTotal) || 0),
+        orderTotal: totals.orderTotal != null ? totals.orderTotal : (Number(target.orderTotal) || 0),
+        orderCost: totals.orderCost != null ? totals.orderCost : (Number(target.orderCost) || 0),
+        fishTotal: totals.fishTotal != null ? totals.fishTotal : (Number(target.fishTotal) || 0),
+        grandTotal: totals.grandTotal != null ? totals.grandTotal : (Number(target.grandTotal) || 0),
+        paidAt: target.paidAt || target.reopenedAt || new Date().toISOString(),
+        voided: true,
+        voidedAt: new Date().toISOString()
+      };
+      if (!Array.isArray(appState.paidBills)) appState.paidBills = [];
+      appState.paidBills.unshift(voidedEntry);
+      selectedBillId = appState.activeBills[0]?.id || null;
     }
     if (sheetIdx >= 0) {
       sheetHistoryBills[sheetIdx].voided = true;

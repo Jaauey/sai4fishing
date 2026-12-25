@@ -1121,18 +1121,31 @@ function removeBillOrder(billId, idx, fromCheckout = false) {
 function deleteActiveBill(billId) {
   const bill = (appState.activeBills || []).find((b) => String(b.id) === String(billId));
   if (!bill) return;
+  const hasPaidRecords = (Array.isArray(bill.paymentLogs) && bill.paymentLogs.some((l) => l && !l.isUnpaid && (Number(l.amount) || 0) > 0))
+    || !!bill.reopenedAt;
+  if (hasPaidRecords && typeof openCancelPaidBillModal === 'function') {
+    openCancelPaidBillModal(bill.id);
+    return;
+  }
   openConfirmDialog(
     'ยืนยันลบบิล',
     `ต้องการลบบิล #${bill.billNo} (${bill.customerName}) ออกจากรายการบิลที่เปิดอยู่หรือไม่?`,
     () => {
       const i = (appState.activeBills || []).findIndex((b) => String(b.id) === String(billId));
       if (i === -1) return;
-      appState.activeBills.splice(i, 1);
+      const target = appState.activeBills.splice(i, 1)[0];
+      const bDate = toLocalDateStr(target.paidAt || target.openedAt || new Date().toISOString());
+      if (Array.isArray(target.orders) && target.orders.some((o) => (Number(o.stockAppliedQty) || 0) > 0) && typeof revertBillSalesFromStock === 'function') {
+        revertBillSalesFromStock(target);
+      }
+      if (bDate === getTodayDateStr() && Array.isArray(target.ticketNumbers) && target.ticketNumbers.length && typeof releaseTodayTickets === 'function') {
+        releaseTodayTickets(target.ticketNumbers, bDate);
+      }
       selectedBillId = appState.activeBills[0]?.id || null;
       saveState();
       renderHeaderAndKPIs();
       renderBillsList();
-      showToast(`ลบบิล #${bill.billNo} เรียบร้อย`);
+      showToast(`ลบบิล #${target.billNo} เรียบร้อย`);
     },
     'ลบบิล',
     true

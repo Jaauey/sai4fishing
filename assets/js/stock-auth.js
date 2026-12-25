@@ -591,17 +591,20 @@ function applyBillSalesToStock(bill) {
   let changed = false;
   bill.orders.forEach((o) => {
     const qty = Number(o.qty) || 0;
-    if (qty <= 0) return;
+    const alreadyApplied = Math.max(0, Number(o.stockAppliedQty) || 0);
+    const delta = qty - alreadyApplied;
+    if (delta <= 0) return;
     const p = (appState.products || []).find((x) => (o.productId && x.id === o.productId) || String(x.name || '').trim() === String(o.name || '').trim());
     if (p) {
-      p.soldQty = (Number(p.soldQty) || 0) + qty;
+      p.soldQty = (Number(p.soldQty) || 0) + delta;
+      o.stockAppliedQty = qty;
       changed = true;
     }
   });
   if (changed) {
     saveState();
     renderStockTable();
-    }
+  }
 }
 
 function migrateUnpaidPaidBillsBackToActive() {
@@ -666,4 +669,3 @@ function initApp() {
 }
 
 window.addEventListener('DOMContentLoaded', initApp);
-
