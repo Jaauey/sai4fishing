@@ -624,7 +624,7 @@ function getSyncedTodayTotals() {
       todayExpenses: effectiveTodayExpenses
     };
   }
-  const todayBills = paidBills.filter((b) => toLocalDateStr(b.paidAt) === today);
+  const todayBills = paidBills.filter((b) => !b.voided && toLocalDateStr(b.paidAt) === today);
   return {
     todaySales: round2(todayBills.reduce((s, b) => s + (Number(b.grandTotal) || 0), 0)),
     todayCost: round2(todayBills.reduce((s, b) => s + calcBillTotalCost(b), 0)),
@@ -654,7 +654,7 @@ function renderHeaderAndKPIs() {
     if (b.isUnassigned || b.type === 'unassigned') unassignedCount++;
   });
   paidBills.forEach((b) => {
-    if (b.fromSheet) return;
+    if (b.voided || b.fromSheet) return;
     if (toLocalDateStr(b.paidAt) !== today) return;
     todayTotalRods += countRegisteredRods(b);
   });
@@ -662,8 +662,11 @@ function renderHeaderAndKPIs() {
   const { todaySales, todayCost, todayExpenses } = getSyncedTodayTotals();
   const pendingExpenses = expenses.filter((e) => !e.synced).length;
 
+  const closedPondCount = (typeof sheetHistoryActive !== 'undefined' && sheetHistoryActive && Array.isArray(sheetHistoryBills))
+    ? sheetHistoryBills.filter((b) => !b.voided).length
+    : 0;
   document.getElementById('badge-active-bills').textContent = String(activeBills.length);
-  document.getElementById('badge-paid-bills').textContent = String(paidBills.length);
+  document.getElementById('badge-paid-bills').textContent = String(closedPondCount);
   document.getElementById('badge-pending-expenses').textContent = String(pendingExpenses);
   document.getElementById('badge-unassigned-bills').textContent = String(unassignedCount);
 
@@ -718,51 +721,145 @@ function backToBillsListMobile() {
   document.getElementById('mobile-back-to-list-btn')?.classList.add('hidden');
 }
 
+function getBillListCategory(b, isPaidSource) {
+  if (b.voided) return 'cancelled';
+  if (isPaidSource) return b.isWalkin ? 'walkin' : 'closed';
+  if (b.isUnassigned || b.type === 'unassigned') return 'unassigned';
+  return 'open';
+}
+
+function getTodayCombinedBills() {
+  const today = getTodayDateStr();
+  const activeEntries = (appState.activeBills || []).map((b) => ({ bill: b, isPaidSource: false, category: getBillListCategory(b, false) }));
+  const paidEntries = (appState.paidBills || [])
+    .filter((b) => !b.fromSheet && toLocalDateStr(b.paidAt) === today)
+    .map((b) => ({ bill: b, isPaidSource: true, category: getBillListCategory(b, true) }));
+  const getSortTs = (b) => {
+    const t = new Date(b.voidedAt || b.paidAt || b.openedAt || 0).getTime();
+    return Number.isFinite(t) ? t : 0;
+  };
+  return activeEntries.concat(paidEntries).sort((a, b) => getSortTs(b.bill) - getSortTs(a.bill));
+}
+
 function renderBillsList() {
   const container = document.getElementById('bills-list-container');
   if (!container) return;
   const q = (document.getElementById('bill-search-input')?.value || '').trim().toLowerCase();
-  const bills = (appState.activeBills || []).filter((b) => {
-    const isUnassigned = Boolean(b.isUnassigned || b.type === 'unassigned');
-    const hasOrders = Array.isArray(b.orders) && b.orders.length > 0;
-    const rodCount = (b.rods || []).reduce((s, r) => s + (Number(r.qty) || 0), 0);
-    if (billFilter === 'with-orders' && !hasOrders) return false;
-    if (billFilter === 'rods-only' && (hasOrders || rodCount === 0)) return false;
-    if (billFilter === 'unassigned' && !isUnassigned) return false;
+  const entries = getTodayCombinedBills().filter(({ bill: b, category }) => {
+    if (billFilter !== 'all' && category !== billFilter) return false;
     if (q && !`${b.billNo || ''} ${b.customerName || ''} ${b.spot || ''} ${formatTicketList(b.ticketNumbers)}`.toLowerCase().includes(q)) return false;
     return true;
   });
 
-  if (bills.length === 0) {
-    container.innerHTML = `<div class="bg-white rounded-2xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-400">ยังไม่มีบิลที่เปิดอยู่ตามตัวกรองนี้</div>`;
+  if (entries.length === 0) {
+    container.innerHTML = `<div class="bg-white rounded-2xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-400">ยังไม่มีบิลตามตัวกรองนี้</div>`;
     renderBillDetail();
     return;
   }
-  if (!bills.some((b) => b.id === selectedBillId)) selectedBillId = bills[0].id;
+  if (!entries.some(({ bill }) => bill.id === selectedBillId)) selectedBillId = entries[0].bill.id;
 
-  container.innerHTML = bills.map((b) => {
-    const t = calcBillTotals(b);
+  const badgeMap = {
+    open: '<span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">เปิดอยู่</span>',
+    closed: '<span class="px-2 py-0.5 rounded-md bg-sky-100 text-sky-800 text-[10px] font-bold">ปิดแล้ว</span>',
+    walkin: '<span class="px-2 py-0.5 rounded-md bg-purple-100 text-purple-800 text-[10px] font-bold">ไม่ระบุบิล</span>',
+    unassigned: '<span class="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-700 text-[10px] font-bold">รอระบุบิล</span>',
+    cancelled: '<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-extrabold">ยกเลิกแล้ว</span>'
+  };
+
+  container.innerHTML = entries.map(({ bill: b, isPaidSource, category }) => {
+    const isVoided = category === 'cancelled';
+    const t = isPaidSource ? null : calcBillTotals(b);
+    const totalVal = isPaidSource ? (Number(b.grandTotal) || 0) : t.grandTotal;
+    const rodCount = isPaidSource ? (b.rods || []).reduce((s, r) => s + (Number(r.qty) || 0), 0) : t.totalRods;
+    const orderCount = (b.orders || []).reduce((s, o) => s + (Number(o.qty) || 0), 0);
     const active = b.id === selectedBillId;
-    const isUnassigned = Boolean(b.isUnassigned || b.type === 'unassigned');
+    const cardCls = isVoided
+      ? (active ? 'bg-rose-50 border-rose-500 ring-1 ring-rose-500/20' : 'bg-rose-50/40 border-rose-200 opacity-80 hover:border-rose-300')
+      : (active ? 'bg-brand-50/70 border-brand-500 ring-1 ring-brand-500/20' : 'bg-white border-slate-200 hover:border-brand-300');
+    const timeNote = isVoided
+      ? `<p class="text-[11px] font-semibold text-rose-700 mt-1 tabular-nums">ยกเลิกเมื่อ ${formatTimeTH(b.voidedAt || b.paidAt)} น.</p>`
+      : isPaidSource
+        ? `<p class="text-[11px] font-semibold text-sky-700 mt-1 tabular-nums">ปิดบิล ${formatTimeTH(b.paidAt)} น. • ${escapeHtml(paymentMethodLabel(b.paymentMethod))}</p>`
+        : (b.openedAt ? `<p class="text-[11px] font-semibold text-amber-700 mt-1 tabular-nums">⏱ เปิดมา ${formatDuration(b.openedAt)} (ตั้งแต่ ${formatTimeTH(b.openedAt)} น.)</p>` : '');
     return `
-      <button type="button" onclick="selectBill('${b.id}')" class="w-full text-left rounded-2xl border p-3.5 transition cursor-pointer ${
-        active ? 'bg-brand-50/70 border-brand-500 ring-1 ring-brand-500/20' : 'bg-white border-slate-200 hover:border-brand-300'
-      }">
+      <button type="button" onclick="selectBill('${escapeHtml(b.id)}')" class="w-full text-left rounded-2xl border p-3.5 transition cursor-pointer ${cardCls}">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="text-xs font-extrabold text-brand-700">#${escapeHtml(b.billNo || '001')}</span>
+            <span class="text-xs font-extrabold ${isVoided ? 'text-rose-700' : 'text-brand-700'}">#${escapeHtml(b.billNo || '001')}</span>
+            ${badgeMap[category] || ''}
             ${normalizeTicketArray(b.ticketNumbers).length > 0 ? `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-extrabold tabular-nums">🎟️ ${escapeHtml(formatTicketList(b.ticketNumbers))}</span>` : ''}
-            ${isUnassigned ? '<span class="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-700 text-[10px] font-bold">รอระบุบิล</span>' : ''}
           </div>
-          <span class="text-sm font-extrabold text-slate-900 tabular-nums">${formatCurrency(t.grandTotal)}</span>
+          <span class="text-sm font-extrabold tabular-nums ${isVoided ? 'text-rose-700 line-through' : 'text-slate-900'}">${formatCurrency(totalVal)}</span>
         </div>
-        <p class="text-sm font-bold text-slate-900 mt-1 truncate">${escapeHtml(b.customerName || 'ลูกค้า')}</p>
-        <p class="text-[11px] text-slate-500 mt-0.5 truncate">${b.spot ? `${escapeHtml(b.spot)} • ` : ''}คันเบ็ด ${t.totalRods} คัน • สินค้า ${(b.orders || []).reduce((s, o) => s + (Number(o.qty) || 0), 0)} ชิ้น</p>
-        ${b.openedAt ? `<p class="text-[11px] font-semibold text-amber-700 mt-1 tabular-nums">⏱ เปิดมา ${formatDuration(b.openedAt)} (ตั้งแต่ ${formatTimeTH(b.openedAt)} น.)</p>` : ''}
+        <p class="text-sm font-bold mt-1 truncate ${isVoided ? 'text-slate-500 line-through' : 'text-slate-900'}">${escapeHtml(b.customerName || 'ลูกค้า')}</p>
+        <p class="text-[11px] text-slate-500 mt-0.5 truncate">${b.spot ? `${escapeHtml(b.spot)} • ` : ''}คันเบ็ด ${rodCount} คัน • สินค้า ${orderCount} ชิ้น</p>
+        ${timeNote}
       </button>
     `;
   }).join('');
   renderBillDetail();
+}
+
+function renderPaidBillDetailInline(container, b) {
+  const isVoided = !!b.voided;
+  const rods = Array.isArray(b.rods) ? b.rods : [];
+  const orders = Array.isArray(b.orders) ? b.orders : [];
+  const tickets = normalizeTicketArray(b.ticketNumbers);
+  const rodTotal = round2(b.rodTotal !== undefined ? Number(b.rodTotal) : rods.reduce((s, r) => s + (Number(r.price) || 0) * (Number(r.qty) || 0), 0));
+  const orderTotal = round2(b.orderTotal !== undefined ? Number(b.orderTotal) : orders.reduce((s, o) => s + (Number(o.price) || 0) * (Number(o.qty) || 0), 0));
+  const fishTotal = round2(Number(b.fishTotal) || 0);
+  const discount = round2(Number(b.discount) || 0);
+  const grandTotal = round2(Number(b.grandTotal) || 0);
+  const statusBadge = isVoided
+    ? '<span class="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-xs font-extrabold">ยกเลิกแล้ว</span>'
+    : (b.isWalkin
+      ? '<span class="px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-800 text-xs font-extrabold">ไม่ระบุบิล (ปิดแล้ว)</span>'
+      : '<span class="px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-800 text-xs font-extrabold">บิลที่ปิดแล้ว</span>');
+  const bd = calcBillPaymentBreakdown(b);
+  container.innerHTML = `
+    <div class="bg-white rounded-2xl border ${isVoided ? 'border-rose-200' : 'border-slate-200'} p-4 sm:p-5 space-y-4">
+      <div class="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-100">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-sm font-extrabold ${isVoided ? 'text-rose-700' : 'text-brand-700'}">#${escapeHtml(b.billNo || '-')}</span>
+            ${statusBadge}
+            ${tickets.length > 0 ? `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-xs font-extrabold tabular-nums">🎟️ ${escapeHtml(formatTicketList(tickets))}</span>` : ''}
+          </div>
+          <h3 class="text-lg font-extrabold mt-1 ${isVoided ? 'text-slate-500 line-through' : 'text-slate-900'}">${escapeHtml(b.customerName || 'ลูกค้า')}</h3>
+          <p class="text-xs text-slate-500 mt-0.5">${b.spot ? `${escapeHtml(b.spot)} • ` : ''}ปิดบิล ${toLocalDateStr(b.paidAt)} ${formatTimeTH(b.paidAt)} น. • ชำระ: ${escapeHtml(bd.summaryLabel)}</p>
+        </div>
+        <div class="text-right">
+          <p class="text-[11px] text-slate-500">ยอดสุทธิ</p>
+          <p class="text-2xl font-extrabold tabular-nums ${isVoided ? 'text-rose-700 line-through' : 'text-slate-900'}">${formatCurrency(grandTotal)}</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1">
+          <p class="font-extrabold text-slate-700 mb-1">คันเบ็ด</p>
+          ${rods.length === 0 ? '<p class="text-slate-400">ไม่มี</p>' : rods.map((r) => `<div class="flex justify-between gap-2"><span>${escapeHtml(r.name)} x${Number(r.qty) || 0}</span><span class="font-bold tabular-nums">${formatCurrency((Number(r.price) || 0) * (Number(r.qty) || 0))}</span></div>`).join('')}
+          <div class="flex justify-between pt-1 border-t border-slate-200 font-extrabold"><span>รวมค่าคัน</span><span class="tabular-nums">${formatCurrency(rodTotal)}</span></div>
+        </div>
+        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1">
+          <p class="font-extrabold text-slate-700 mb-1">สินค้า / อาหาร</p>
+          ${orders.length === 0 ? '<p class="text-slate-400">ไม่มี</p>' : orders.map((o) => `<div class="flex justify-between gap-2"><span>${escapeHtml(o.name)} x${Number(o.qty) || 0}</span><span class="font-bold tabular-nums">${formatCurrency((Number(o.price) || 0) * (Number(o.qty) || 0))}</span></div>`).join('')}
+          <div class="flex justify-between pt-1 border-t border-slate-200 font-extrabold"><span>รวมค่าสินค้า</span><span class="tabular-nums">${formatCurrency(orderTotal)}</span></div>
+        </div>
+      </div>
+
+      ${(Number(b.fishWeightKg) > 0 || fishTotal > 0 || discount > 0) ? `
+      <div class="rounded-xl bg-cyan-50/60 border border-cyan-200 p-3 text-xs space-y-1">
+        ${Number(b.fishWeightKg) > 0 || fishTotal > 0 ? `<div class="flex justify-between"><span>ปลาชั่งออก (${formatKg(b.fishWeightKg)} กก.)</span><span class="font-bold tabular-nums">${formatCurrency(fishTotal)}</span></div>` : ''}
+        ${discount > 0 ? `<div class="flex justify-between text-rose-700"><span>ส่วนลด</span><span class="font-bold tabular-nums">-${formatCurrency(discount)}</span></div>` : ''}
+      </div>` : ''}
+
+      <div class="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+        <button type="button" onclick="openPaidBillDetailModal('${escapeHtml(b.id)}')" class="flex-1 min-w-[120px] min-h-[44px] px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold cursor-pointer">🖨️ ดูใบเสร็จเต็ม / พิมพ์</button>
+        ${isVoided ? '' : `<button type="button" onclick="openTicketPicker('edit_paid_bill', '${escapeHtml(b.id)}')" class="flex-1 min-w-[100px] min-h-[44px] px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer">🎟️ แก้ไขตั๋ว</button>`}
+        ${isVoided ? '' : `<button type="button" onclick="openCancelPaidBillModal('${escapeHtml(b.id)}')" class="flex-1 min-w-[100px] min-h-[44px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer">🗑️ ยกเลิกบิล</button>`}
+      </div>
+    </div>
+  `;
 }
 
 function renderBillDetail() {
@@ -770,6 +867,11 @@ function renderBillDetail() {
   if (!container) return;
   const bill = (appState.activeBills || []).find((b) => b.id === selectedBillId);
   if (!bill) {
+    const paidBill = (appState.paidBills || []).find((b) => String(b.id) === String(selectedBillId));
+    if (paidBill) {
+      renderPaidBillDetailInline(container, paidBill);
+      return;
+    }
     backToBillsListMobile();
     container.innerHTML = `
       <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center space-y-3">

@@ -360,9 +360,13 @@ function applyTicketPickerSelection() {
       renderBillsList();
       renderHeaderAndKPIs();
     } else {
+      renderBillsList();
       renderHistory();
       renderHeaderAndKPIs();
-      if (typeof openPaidBillDetailModal === 'function') openPaidBillDetailModal(targetBill.id);
+      const pbdModal = document.getElementById('modal-paid-bill-detail');
+      if (pbdModal && !pbdModal.classList.contains('hidden') && typeof openPaidBillDetailModal === 'function') {
+        openPaidBillDetailModal(targetBill.id);
+      }
     }
     showToast(newTickets.length > 0
       ? `อัปเดตเลขตั๋วบิล #${targetBill.billNo || '-'} เป็น ${formatTicketList(newTickets)} เรียบร้อย`

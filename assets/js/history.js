@@ -115,7 +115,9 @@ function renderHistory() {
       bannerText.textContent = `☁️ กำลังแสดงข้อมูลย้อนหลังจาก Google Sheet (${scopeLabel} • ${sheetHistoryBills.length} บิล)`;
     }
   }
-  const sourceBills = sheetHistoryActive ? sheetHistoryBills : (appState.paidBills || []);
+  const sourceBills = sheetHistoryActive ? sheetHistoryBills : [];
+  const paidBadge = document.getElementById('badge-paid-bills');
+  if (paidBadge) paidBadge.textContent = String(sourceBills.filter((b) => !b.voided).length);
   const list = sourceBills.filter((b) => {
     const bDate = b.fromSheet ? (b.dateStr || toLocalDateStr(b.paidAt)) : toLocalDateStr(b.paidAt);
     if (dateQ && bDate !== dateQ) return false;
@@ -147,15 +149,16 @@ function renderHistory() {
     }
   }
   const useSummaryCards = activeSheetKpi && pmQ === 'all' && !searchQ;
-  const billCountVal = useSummaryCards ? (Number(activeSheetKpi.billCount) || list.length) : list.length;
-  const totalAmt = useSummaryCards ? round2(activeSheetKpi.grandTotal) : round2(list.reduce((s, b) => s + (Number(b.grandTotal) || 0), 0));
-  const totalProductCost = useSummaryCards ? round2(activeSheetKpi.totalProductCost) : round2(list.reduce((s, b) => s + calcBillTotalCost(b), 0));
+  const activeList = list.filter((b) => !b.voided);
+  const billCountVal = useSummaryCards ? (Number(activeSheetKpi.billCount) || activeList.length) : activeList.length;
+  const totalAmt = useSummaryCards ? round2(activeSheetKpi.grandTotal) : round2(activeList.reduce((s, b) => s + (Number(b.grandTotal) || 0), 0));
+  const totalProductCost = useSummaryCards ? round2(activeSheetKpi.totalProductCost) : round2(activeList.reduce((s, b) => s + calcBillTotalCost(b), 0));
   const totalProfitAfterCost = useSummaryCards ? round2(activeSheetKpi.grossProfit) : round2(totalAmt - totalProductCost);
-  const cashAmt = useSummaryCards ? round2(activeSheetKpi.cashTotal) : round2(list.reduce((s, b) => s + calcBillPaymentBreakdown(b).cash, 0));
-  const transferAmt = useSummaryCards ? round2(activeSheetKpi.transferTotal) : round2(list.reduce((s, b) => s + calcBillPaymentBreakdown(b).transfer, 0));
-  const otherAmt = useSummaryCards ? round2(activeSheetKpi.otherTotal) : round2(list.reduce((s, b) => s + calcBillPaymentBreakdown(b).other, 0));
+  const cashAmt = useSummaryCards ? round2(activeSheetKpi.cashTotal) : round2(activeList.reduce((s, b) => s + calcBillPaymentBreakdown(b).cash, 0));
+  const transferAmt = useSummaryCards ? round2(activeSheetKpi.transferTotal) : round2(activeList.reduce((s, b) => s + calcBillPaymentBreakdown(b).transfer, 0));
+  const otherAmt = useSummaryCards ? round2(activeSheetKpi.otherTotal) : round2(activeList.reduce((s, b) => s + calcBillPaymentBreakdown(b).other, 0));
   document.getElementById('history-summary-cards').innerHTML = `
-    <div class="bg-white rounded-2xl border border-slate-200 p-3"><p class="text-[11px] text-slate-500">จำนวนบิล</p><p class="text-lg font-extrabold mt-1">${billCountVal}</p></div>
+    <div class="bg-white rounded-2xl border border-slate-200 p-3"><p class="text-[11px] text-slate-500">จำนวนบิล (ปิดบ่อแล้ว)</p><p class="text-lg font-extrabold mt-1">${billCountVal}</p></div>
     <div class="bg-white rounded-2xl border border-slate-200 p-3"><p class="text-[11px] text-slate-500">ยอดขายรวม</p><p class="text-lg font-extrabold text-brand-700 tabular-nums mt-1">${formatCurrency(totalAmt)}</p></div>
     <div class="bg-rose-50/70 rounded-2xl border border-rose-200 p-3"><p class="text-[11px] text-rose-700">ต้นทุนสินค้า + ปลา</p><p class="text-lg font-extrabold text-rose-700 tabular-nums mt-1">${formatCurrency(totalProductCost)}</p></div>
     <div class="bg-emerald-50/70 rounded-2xl border border-emerald-200 p-3"><p class="text-[11px] text-emerald-700">กำไร (หักต้นทุน)</p><p class="text-lg font-extrabold text-emerald-800 tabular-nums mt-1">${formatCurrency(totalProfitAfterCost)}</p></div>
@@ -164,24 +167,28 @@ function renderHistory() {
     <div class="bg-white rounded-2xl border border-slate-200 p-3"><p class="text-[11px] text-slate-500">อื่นๆ</p><p class="text-lg font-extrabold tabular-nums mt-1">${formatCurrency(otherAmt)}</p></div>
   `;
   document.getElementById('history-bills-list').innerHTML = list.length === 0
-    ? '<div class="bg-white rounded-2xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-400">ไม่พบบิลที่ชำระแล้ว</div>'
-    : list.map((b) => `
-      <button type="button" data-bill-id="${escapeHtml(b.id)}" onclick="openPaidBillDetailModal(this.dataset.billId)" class="w-full text-left bg-white rounded-2xl border border-slate-200 hover:border-brand-400 hover:bg-brand-50/30 p-3.5 flex flex-nowrap items-center justify-between gap-3 transition cursor-pointer">
+    ? `<div class="bg-white rounded-2xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-400">${sheetHistoryActive ? 'ไม่พบบิลที่ปิดบ่อแล้วตามตัวกรองนี้' : 'หน้านี้แสดงเฉพาะบิลที่ปิดบ่อแล้ว — กดปุ่ม "☁️ ดึงย้อนหลังจาก Sheet" เพื่อดูประวัติ'}</div>`
+    : list.map((b) => {
+      const isVoided = !!b.voided;
+      return `
+      <button type="button" data-bill-id="${escapeHtml(b.id)}" onclick="openPaidBillDetailModal(this.dataset.billId)" class="w-full text-left rounded-2xl border ${isVoided ? 'border-rose-200 bg-rose-50/40 opacity-80 hover:border-rose-300' : 'bg-white border-slate-200 hover:border-brand-400 hover:bg-brand-50/30'} p-3.5 flex flex-nowrap items-center justify-between gap-3 transition cursor-pointer">
         <div class="flex-1 min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
-            <span class="text-xs font-extrabold text-brand-700">#${escapeHtml(b.billNo)}</span>
+            <span class="text-xs font-extrabold ${isVoided ? 'text-rose-700' : 'text-brand-700'}">#${escapeHtml(b.billNo)}</span>
+            ${isVoided ? '<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-extrabold">ยกเลิกแล้ว</span>' : ''}
             ${normalizeTicketArray(b.ticketNumbers).length > 0 ? `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-extrabold tabular-nums">🎟️ ${escapeHtml(formatTicketList(b.ticketNumbers))}</span>` : ''}
             ${b.isWalkin ? `<span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[10px] font-bold">${escapeHtml(getWalkinBadgeLabel(b))}</span>` : ''}
             <span class="text-[11px] text-slate-400">${toLocalDateStr(b.paidAt)} • ${paymentMethodLabel(b.paymentMethod)}</span>
           </div>
-          <p class="text-sm font-bold text-slate-900 mt-0.5 truncate">${escapeHtml(b.customerName)}</p>
+          <p class="text-sm font-bold ${isVoided ? 'text-slate-500 line-through' : 'text-slate-900'} mt-0.5 truncate">${escapeHtml(b.customerName)}</p>
         </div>
         <div class="text-right shrink-0">
-          <span class="block text-base font-extrabold text-slate-900 tabular-nums">${formatCurrency(b.grandTotal)}</span>
-          <span class="text-[10px] font-bold text-brand-700">ดูรายละเอียด →</span>
+          <span class="block text-base font-extrabold ${isVoided ? 'text-rose-700 line-through' : 'text-slate-900'} tabular-nums">${formatCurrency(b.grandTotal)}</span>
+          <span class="text-[10px] font-bold ${isVoided ? 'text-rose-600' : 'text-brand-700'}">ดูรายละเอียด →</span>
         </div>
       </button>
-    `).join('');
+    `;
+    }).join('');
   renderClosePondHistory();
 }
 
@@ -254,12 +261,19 @@ function openPaidBillDetailModal(billId) {
   document.getElementById('pbd-pond-name').textContent = appState.settings.pondName || 'บ่อตกปลา';
   document.getElementById('pbd-bill-no').textContent = `#${b.billNo || '-'}`;
   const badge = document.getElementById('pbd-type-badge');
-  if (b.isWalkin) {
+  if (b.voided) {
+    badge.className = 'inline-block px-2 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-extrabold mb-1';
+    badge.textContent = 'ยกเลิกแล้ว';
+    badge.classList.remove('hidden');
+  } else if (b.isWalkin) {
+    badge.className = 'inline-block px-2 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[10px] font-bold mb-1';
     badge.textContent = getWalkinBadgeLabel(b);
     badge.classList.remove('hidden');
   } else {
     badge.classList.add('hidden');
   }
+  const cancelBtn = document.getElementById('pbd-cancel-bill-btn');
+  if (cancelBtn) cancelBtn.classList.toggle('hidden', !!b.voided);
   const ticketBadgeEl = document.getElementById('pbd-ticket-badge');
   const normTickets = normalizeTicketArray(b.ticketNumbers);
   if (ticketBadgeEl) {

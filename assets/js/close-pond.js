@@ -14,7 +14,7 @@ function saveWebhookUrl() {
 }
 
 function getClosePondPayload(dateStr) {
-  const bills = (appState.paidBills || []).filter((b) => toLocalDateStr(b.paidAt) === dateStr);
+  const bills = (appState.paidBills || []).filter((b) => !b.voided && toLocalDateStr(b.paidAt) === dateStr);
   const exps = (appState.expenses || []).filter((e) => e.date === dateStr);
   const totalSales = round2(bills.reduce((s, b) => s + (Number(b.grandTotal) || 0), 0));
   const totalProductCost = round2(bills.reduce((s, b) => s + calcBillTotalCost(b), 0));
@@ -142,6 +142,7 @@ function renderClosePondPendingDatesBanner(selectedDate) {
   if (!banner) return;
   const byDate = {};
   (appState.paidBills || []).forEach((b) => {
+    if (b.voided) return;
     const d = toLocalDateStr(b.paidAt);
     if (!d || d === selectedDate) return;
     if (!byDate[d]) byDate[d] = { count: 0, total: 0 };
@@ -235,7 +236,7 @@ async function handleClosePondSendClick() {
   btn.textContent = 'กำลังปิดบ่อตกปลา...';
   setClosePondProgress(5, 'กำลังเตรียมข้อมูลปิดบ่อ...');
   try {
-    const dayBills = (appState.paidBills || []).filter((b) => toLocalDateStr(b.paidAt) === dateStr);
+    const dayBills = (appState.paidBills || []).filter((b) => !b.voided && toLocalDateStr(b.paidAt) === dateStr);
     const totalBills = Math.max(1, dayBills.length);
     let generatedAny = false;
     let failedReceiptCount = 0;

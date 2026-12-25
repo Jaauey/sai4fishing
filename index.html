@@ -101,9 +101,11 @@
       <div class="flex flex-wrap items-center justify-between gap-2.5 bg-white rounded-2xl border border-slate-200 p-3.5">
         <div class="flex items-center gap-2 overflow-x-auto">
           <button type="button" data-bfilter="all" onclick="setBillFilter('all')" class="bill-filter-btn min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap cursor-pointer transition bg-slate-900 text-white">ทั้งหมด</button>
-          <button type="button" data-bfilter="with-orders" onclick="setBillFilter('with-orders')" class="bill-filter-btn min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap cursor-pointer transition bg-slate-100 text-slate-700">มีสั่งของเพิ่ม</button>
-          <button type="button" data-bfilter="rods-only" onclick="setBillFilter('rods-only')" class="bill-filter-btn min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap cursor-pointer transition bg-slate-100 text-slate-700">เฉพาะค่าคันเบ็ด</button>
+          <button type="button" data-bfilter="open" onclick="setBillFilter('open')" class="bill-filter-btn min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap cursor-pointer transition bg-slate-100 text-slate-700">บิลที่เปิดอยู่</button>
+          <button type="button" data-bfilter="closed" onclick="setBillFilter('closed')" class="bill-filter-btn min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap cursor-pointer transition bg-slate-100 text-slate-700">บิลที่ปิดแล้ว</button>
+          <button type="button" data-bfilter="walkin" onclick="setBillFilter('walkin')" class="bill-filter-btn min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap cursor-pointer transition bg-slate-100 text-slate-700">ไม่ระบุบิล</button>
           <button type="button" data-bfilter="unassigned" onclick="setBillFilter('unassigned')" class="bill-filter-btn min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap cursor-pointer transition bg-slate-100 text-slate-700">รอระบุบิล <span id="badge-unassigned-bills">0</span></button>
+          <button type="button" data-bfilter="cancelled" onclick="setBillFilter('cancelled')" class="bill-filter-btn min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap cursor-pointer transition bg-slate-100 text-slate-700">ยกเลิก</button>
         </div>
         <input id="bill-search-input" type="text" oninput="renderBillsList()" placeholder="ค้นหาเลขบิล / ชื่อลูกค้า / ซุ้ม..." class="w-full sm:w-72 min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500" />
       </div>
@@ -1363,15 +1365,15 @@
     </div>
   </div>
 
-<script src="assets/js/core.js?v=20261225-2"></script>
-<script src="assets/js/bills.js?v=20261225-2"></script>
+<script src="assets/js/core.js?v=20261225-6"></script>
+<script src="assets/js/bills.js?v=20261225-5"></script>
 <script src="assets/js/payments.js?v=20261225-2"></script>
-<script src="assets/js/history.js?v=20261225-2"></script>
-<script src="assets/js/close-pond.js?v=20261225-2"></script>
+<script src="assets/js/history.js?v=20261225-5"></script>
+<script src="assets/js/close-pond.js?v=20261225-3"></script>
 <script src="assets/js/expenses.js?v=20261225-2"></script>
 <script src="assets/js/catalog.js?v=20261225-2"></script>
 <script src="assets/js/stock-auth.js?v=20261225-2"></script>
-<script src="assets/js/activities.js?v=20261225-2"></script>
+<script src="assets/js/activities.js?v=20261225-3"></script>
   <!-- Modal: ชำระเงินบางรายการ (เลือกเป็นรายการ) -->
   <div id="modal-partial-pay" class="fixed inset-0 z-[56] hidden modal-backdrop flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">

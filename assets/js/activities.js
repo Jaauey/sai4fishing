@@ -949,14 +949,17 @@ async function confirmCancelPaidBill() {
     }
 
     if (localIdx >= 0) {
-      const removed = appState.paidBills.splice(localIdx, 1)[0];
-      revertBillSalesFromStock(removed);
-      if (bDate === getTodayDateStr() && Array.isArray(removed.ticketNumbers) && removed.ticketNumbers.length) {
-        releaseTodayTickets(removed.ticketNumbers, bDate);
+      const target = appState.paidBills[localIdx];
+      target.voided = true;
+      target.voidedAt = new Date().toISOString();
+      revertBillSalesFromStock(target);
+      if (bDate === getTodayDateStr() && Array.isArray(target.ticketNumbers) && target.ticketNumbers.length) {
+        releaseTodayTickets(target.ticketNumbers, bDate);
       }
     }
     if (sheetIdx >= 0) {
-      sheetHistoryBills.splice(sheetIdx, 1);
+      sheetHistoryBills[sheetIdx].voided = true;
+      sheetHistoryBills[sheetIdx].voidedAt = new Date().toISOString();
     }
     saveState();
     cancelTargetBillId = null;
