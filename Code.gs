@@ -328,7 +328,23 @@ function appendDailyStockSnapshot_(ss, dateVal, stockItems) {
 
 function sheetHasTimeCol_(sheet) {
   if (!sheet || sheet.getLastRow() < 1 || sheet.getLastColumn() < 3) return false;
-  return String(sheet.getRange(1, 3).getValue() || '').replace(/\s+/g, '') === 'เวลา';
+  const c1 = String(sheet.getRange(1, 3).getValue() || '').replace(/\s+/g, '');
+  if (c1 === 'เวลา') return true;
+  // Safeguard against missing/overwritten 'เวลา' header so rows never shift left
+  const sheetName = String(sheet.getName() || '');
+  const lastCol = sheet.getLastColumn();
+  if (sheetName === 'รายละเอียดบิล' && lastCol >= 21) return true;
+  if (sheetName === 'บันทึกรายจ่าย' && lastCol >= 10) return true;
+  if (sheetName === 'ประวัติชำระและสลิป' && lastCol >= 10) return true;
+  const checkRows = Math.min(sheet.getLastRow() - 1, 15);
+  if (checkRows > 0) {
+    const cVals = sheet.getRange(2, 3, checkRows, 1).getValues();
+    for (let i = 0; i < cVals.length; i++) {
+      const v = String(cVals[i][0] || '').trim();
+      if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(v)) return true;
+    }
+  }
+  return false;
 }
 
 function recalcDailySummary_(ss, dateVal) {
@@ -1184,8 +1200,11 @@ function doPost(e) {
         : ['รหัสบิล', 'วันที่', 'เลขบิล', 'ลูกค้า', 'ซุ้ม', 'ประเภท', 'คันเบ็ด', 'สินค้า', 'ปลา(กก.)', 'ค่าปลา', 'ส่วนลด', 'ยอดสุทธิ', 'ต้นทุนสินค้า', 'กำไร(หักต้นทุน)', 'ช่องทาง', 'รับเงิน', 'เงินทอน', 'ลิงก์รูปใบเสร็จ', 'ตัวอย่างรูปใบเสร็จ', 'เลขตั๋ว'];
       if (billsSheet.getLastRow() === 0) {
         billsSheet.appendRow(billsHeaders);
-      } else {
-        billsSheet.getRange(1, 1, 1, billsHeaders.length).setValues([billsHeaders]);
+      } else if (bHasTime) {
+        const curC1 = String(billsSheet.getRange(1, 3).getValue() || '').replace(/\s+/g, '');
+        if (curC1 !== 'เวลา' || billsSheet.getLastColumn() < billsHeaders.length) {
+          billsSheet.getRange(1, 1, 1, billsHeaders.length).setValues([billsHeaders]);
+        }
       }
 
       const slipSheet = ss.getSheetByName('ประวัติชำระและสลิป') || ss.insertSheet('ประวัติชำระและสลิป');

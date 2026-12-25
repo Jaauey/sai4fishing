@@ -1050,6 +1050,7 @@
       <div class="no-print flex flex-wrap gap-2">
         <button type="button" onclick="printReceiptModal()" class="flex-1 min-w-[95px] py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold cursor-pointer">🖨️ พิมพ์ใบเสร็จ</button>
         <button type="button" id="pbd-edit-tickets-btn" onclick="openTicketPicker('edit_paid_bill', currentPaidBillDetailId)" class="flex-1 min-w-[95px] py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer">🎟️ แก้ไขตั๋ว</button>
+        <button type="button" id="pbd-reopen-bill-btn" onclick="reopenPaidBill(currentPaidBillDetailId)" class="hidden flex-1 min-w-[110px] py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold cursor-pointer">🔄 เปิดบิลอีกครั้ง</button>
         <button type="button" id="pbd-cancel-bill-btn" onclick="openCancelPaidBillModal(currentPaidBillDetailId)" class="flex-1 min-w-[95px] py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer">🗑️ ยกเลิกบิล</button>
         <button type="button" onclick="closeModal('modal-paid-bill-detail')" class="flex-1 min-w-[80px] py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer">ปิดหน้าต่าง</button>
       </div>
@@ -1365,15 +1366,15 @@
     </div>
   </div>
 
-<script src="assets/js/core.js?v=20261225-6"></script>
-<script src="assets/js/bills.js?v=20261225-5"></script>
-<script src="assets/js/payments.js?v=20261225-2"></script>
-<script src="assets/js/history.js?v=20261225-5"></script>
-<script src="assets/js/close-pond.js?v=20261225-3"></script>
-<script src="assets/js/expenses.js?v=20261225-2"></script>
-<script src="assets/js/catalog.js?v=20261225-2"></script>
-<script src="assets/js/stock-auth.js?v=20261225-2"></script>
-<script src="assets/js/activities.js?v=20261225-3"></script>
+<script src="assets/js/core.js?v=20261225-7"></script>
+<script src="assets/js/bills.js?v=20261225-7"></script>
+<script src="assets/js/payments.js?v=20261225-7"></script>
+<script src="assets/js/history.js?v=20261225-7"></script>
+<script src="assets/js/close-pond.js?v=20261225-7"></script>
+<script src="assets/js/expenses.js?v=20261225-7"></script>
+<script src="assets/js/catalog.js?v=20261225-7"></script>
+<script src="assets/js/stock-auth.js?v=20261225-7"></script>
+<script src="assets/js/activities.js?v=20261225-7"></script>
   <!-- Modal: ชำระเงินบางรายการ (เลือกเป็นรายการ) -->
   <div id="modal-partial-pay" class="fixed inset-0 z-[56] hidden modal-backdrop flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
