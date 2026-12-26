@@ -611,8 +611,9 @@ function getSyncedTodayTotals() {
     const localTodayExpSum = expenses
       .filter((e) => e.date === today)
       .reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    // Only add genuinely unsynced local expenses (!e.synced); synced items absent from Sheet were removed on Sheet
     const localUnsyncedExpenses = expenses
-      .filter((e) => e.date === today && (!e.id || !sheetExpIds.has(String(e.id).trim())))
+      .filter((e) => e.date === today && !e.synced && (!e.id || !sheetExpIds.has(String(e.id).trim())))
       .reduce((s, e) => s + (Number(e.amount) || 0), 0);
     // Safeguard: if Sheet returned expense IDs for today but totalExpenses === 0, the deployed Apps Script may be reading the wrong column
     const effectiveTodayExpenses = (sheetExpSum === 0 && sheetExpIds.size > 0 && localTodayExpSum > 0)

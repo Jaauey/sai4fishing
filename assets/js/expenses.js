@@ -218,12 +218,10 @@ function renderExpenses() {
     const localTodaySyncedSum = round2(
       all.filter((e) => e.date === today && e.synced).reduce((s, e) => s + (Number(e.amount) || 0), 0)
     );
-    const localTodaySyncedNotInSheet = all
-      .filter((e) => e.date === today && e.synced && (!e.id || !sheetExpIds.has(String(e.id).trim())))
-      .reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    // Sheet is the source of truth for synced expenses; do not re-add synced items that were deleted from Sheet
     totalDisplay = (sheetExpSum === 0 && sheetExpIds.size > 0 && localTodaySyncedSum > 0)
       ? localTodaySyncedSum
-      : round2(sheetExpSum + localTodaySyncedNotInSheet);
+      : round2(sheetExpSum);
   }
   document.getElementById('exp-filtered-total').textContent = formatCurrency(totalDisplay);
   const syncedCount = all.filter((e) => e.synced).length;
