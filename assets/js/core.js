@@ -597,10 +597,28 @@ async function loadTodayKpiFromSheet(manual = false) {
   }
 }
 
+function resolveExpenseGroup_(exp) {
+  const raw = String((exp && exp.expenseGroup) || '').trim();
+  if (raw === 'ลงทุน/ต่อเติมร้าน' || raw === 'ซื้อของมาขายเพิ่ม' || raw === 'รายจ่ายประจำวัน') return raw;
+  if (typeof suggestExpenseGroupByCategory === 'function') return suggestExpenseGroupByCategory(exp && exp.category);
+  return 'รายจ่ายประจำวัน';
+}
+
 function getSyncedTodayTotals() {
   const paidBills = appState.paidBills || [];
   const expenses = appState.expenses || [];
   const today = getTodayDateStr();
+  const splitExpenseGroups = (list) => {
+    let daily = 0, capex = 0, restock = 0;
+    list.forEach((e) => {
+      const amt = Number(e && e.amount) || 0;
+      const grp = resolveExpenseGroup_(e);
+      if (grp === 'ลงทุน/ต่อเติมร้าน') capex += amt;
+      else if (grp === 'ซื้อของมาขายเพิ่ม') restock += amt;
+      else daily += amt;
+    });
+    return { daily: round2(daily), capex: round2(capex), restock: round2(restock) };
+  };
   if (sheetTodayKpi && sheetTodayKpi.date === today) {
     const sheetBillIds = new Set((sheetTodayKpi.billIds || []).map((id) => String(id || '').trim()).filter(Boolean));
     const sheetExpIds = new Set((sheetTodayKpi.expenseIds || []).map((id) => String(id || '').trim()).filter(Boolean));
@@ -608,28 +626,50 @@ function getSyncedTodayTotals() {
     const localUnsyncedSales = unsyncedBills.reduce((s, b) => s + (Number(b.grandTotal) || 0), 0);
     const localUnsyncedCost = unsyncedBills.reduce((s, b) => s + calcBillTotalCost(b), 0);
     const sheetExpSum = Number(sheetTodayKpi.totalExpenses) || 0;
-    const localTodayExpSum = expenses
-      .filter((e) => e.date === today)
-      .reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    const localTodayExps = expenses.filter((e) => e.date === today);
+    const localTodayExpSum = localTodayExps.reduce((s, e) => s + (Number(e.amount) || 0), 0);
     // Only add genuinely unsynced local expenses (!e.synced); synced items absent from Sheet were removed on Sheet
-    const localUnsyncedExpenses = expenses
-      .filter((e) => e.date === today && !e.synced && (!e.id || !sheetExpIds.has(String(e.id).trim())))
-      .reduce((s, e) => s + (Number(e.amount) || 0), 0);
-    // Safeguard: if Sheet returned expense IDs for today but totalExpenses === 0, the deployed Apps Script may be reading the wrong column
-    const effectiveTodayExpenses = (sheetExpSum === 0 && sheetExpIds.size > 0 && localTodayExpSum > 0)
+    const unsyncedLocalExps = localTodayExps.filter((e) => !e.synced && (!e.id || !sheetExpIds.has(String(e.id).trim())));
+    const localUnsyncedExpenses = unsyncedLocalExps.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    const unsyncedSplit = splitExpenseGroups(unsyncedLocalExps);
+    const isFallbackLocalExp = (sheetExpSum === 0 && sheetExpIds.size > 0 && localTodayExpSum > 0);
+    const effectiveTodayExpenses = isFallbackLocalExp
       ? round2(localTodayExpSum)
       : round2(sheetExpSum + localUnsyncedExpenses);
+    let todayDailyExpenses, todayCapexExpenses, todayRestockExpenses;
+    if (isFallbackLocalExp) {
+      const localSplit = splitExpenseGroups(localTodayExps);
+      todayDailyExpenses = localSplit.daily;
+      todayCapexExpenses = localSplit.capex;
+      todayRestockExpenses = localSplit.restock;
+    } else if (sheetTodayKpi.dailyExpenses !== undefined) {
+      todayDailyExpenses = round2((Number(sheetTodayKpi.dailyExpenses) || 0) + unsyncedSplit.daily);
+      todayCapexExpenses = round2((Number(sheetTodayKpi.capexExpenses) || 0) + unsyncedSplit.capex);
+      todayRestockExpenses = round2((Number(sheetTodayKpi.restockExpenses) || 0) + unsyncedSplit.restock);
+    } else {
+      todayDailyExpenses = effectiveTodayExpenses;
+      todayCapexExpenses = 0;
+      todayRestockExpenses = 0;
+    }
     return {
       todaySales: round2((Number(sheetTodayKpi.totalSales) || 0) + localUnsyncedSales),
       todayCost: round2((Number(sheetTodayKpi.totalCost) || 0) + localUnsyncedCost),
-      todayExpenses: effectiveTodayExpenses
+      todayExpenses: effectiveTodayExpenses,
+      todayDailyExpenses,
+      todayCapexExpenses,
+      todayRestockExpenses
     };
   }
   const todayBills = paidBills.filter((b) => !b.voided && toLocalDateStr(b.paidAt) === today);
+  const todayExps = expenses.filter((e) => e.date === today);
+  const localSplit = splitExpenseGroups(todayExps);
   return {
     todaySales: round2(todayBills.reduce((s, b) => s + (Number(b.grandTotal) || 0), 0)),
     todayCost: round2(todayBills.reduce((s, b) => s + calcBillTotalCost(b), 0)),
-    todayExpenses: round2(expenses.filter((e) => e.date === today).reduce((s, e) => s + (Number(e.amount) || 0), 0))
+    todayExpenses: round2(todayExps.reduce((s, e) => s + (Number(e.amount) || 0), 0)),
+    todayDailyExpenses: localSplit.daily,
+    todayCapexExpenses: localSplit.capex,
+    todayRestockExpenses: localSplit.restock
   };
 }
 
@@ -660,7 +700,7 @@ function renderHeaderAndKPIs() {
     todayTotalRods += countRegisteredRods(b);
   });
 
-  const { todaySales, todayCost, todayExpenses } = getSyncedTodayTotals();
+  const { todaySales, todayCost, todayDailyExpenses, todayCapexExpenses, todayRestockExpenses } = getSyncedTodayTotals();
   const pendingExpenses = expenses.filter((e) => !e.synced).length;
 
   const closedPondCount = (typeof sheetHistoryActive !== 'undefined' && sheetHistoryActive && Array.isArray(sheetHistoryBills))
@@ -675,7 +715,20 @@ function renderHeaderAndKPIs() {
   document.getElementById('kpi-active-rods').textContent = `${todayTotalRods} คัน`;
   document.getElementById('kpi-open-total').textContent = formatCurrency(openTotal);
   document.getElementById('kpi-today-sales').textContent = formatCurrency(todaySales);
-  document.getElementById('kpi-today-net').textContent = formatCurrency(round2(todaySales - todayCost - todayExpenses));
+  const todayRealProfit = round2(todaySales - todayCost - todayDailyExpenses);
+  const kpiNetEl = document.getElementById('kpi-today-net');
+  if (kpiNetEl) {
+    kpiNetEl.textContent = formatCurrency(todayRealProfit);
+    kpiNetEl.classList.remove('text-slate-900', 'text-emerald-700', 'text-rose-600');
+    kpiNetEl.classList.add(todayRealProfit > 0 ? 'text-emerald-700' : (todayRealProfit < 0 ? 'text-rose-600' : 'text-slate-900'));
+  }
+  const kpiNonOpEl = document.getElementById('kpi-today-nonop-note');
+  if (kpiNonOpEl) {
+    const parts = [];
+    if (todayCapexExpenses > 0) parts.push(`ลงทุน ${formatCurrency(todayCapexExpenses)}`);
+    if (todayRestockExpenses > 0) parts.push(`ซื้อของเพิ่ม ${formatCurrency(todayRestockExpenses)}`);
+    kpiNonOpEl.textContent = parts.length ? `ไม่หัก: ${parts.join(' • ')}` : 'ไม่มีลงทุน/ซื้อของเพิ่ม';
+  }
 }
 
 function updateLiveClock() {

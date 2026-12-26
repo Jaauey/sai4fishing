@@ -690,6 +690,9 @@ function doPost(e) {
       }
 
       let totalExpenses = 0;
+      let dailyExpenses = 0;
+      let capexExpenses = 0;
+      let restockExpenses = 0;
       let expenseCount = 0;
       let allExpensesTotal = 0;
       let allExpenseCount = 0;
@@ -704,9 +707,12 @@ function doPost(e) {
         const eOff = sheetHasTimeCol_(expSheetRef) ? 1 : 0;
         const amtIdxHeader = eHeaders.indexOf('จำนวนเงิน');
         const dateIdxHeader = eHeaders.indexOf('วันที่จ่าย');
+        const groupIdxHeader = eHeaders.indexOf('กลุ่มรายจ่าย');
         const amtIdx = amtIdxHeader !== -1 ? amtIdxHeader : (4 + eOff);
         const dateIdx = dateIdxHeader !== -1 ? dateIdxHeader : 1;
-        const eRows = expSheetRef.getRange(2, 1, expSheetRef.getLastRow() - 1, Math.max(amtIdx + 1, dateIdx + 1)).getValues();
+        const groupIdx = groupIdxHeader !== -1 ? groupIdxHeader : -1;
+        const maxExpCol = Math.max(amtIdx + 1, dateIdx + 1, groupIdx !== -1 ? groupIdx + 1 : 0);
+        const eRows = expSheetRef.getRange(2, 1, expSheetRef.getLastRow() - 1, maxExpCol).getValues();
         eRows.forEach(function(er) {
           const eId = String(er[0] || '').trim();
           const amtRaw = er[amtIdx];
@@ -727,15 +733,27 @@ function doPost(e) {
           }
           expenseCount += 1;
           totalExpenses += amt;
+          const eGroup = groupIdx !== -1 ? String(er[groupIdx] || '').trim() : '';
+          if (eGroup === 'ลงทุน/ต่อเติมร้าน') {
+            capexExpenses += amt;
+          } else if (eGroup === 'ซื้อของมาขายเพิ่ม') {
+            restockExpenses += amt;
+          } else {
+            dailyExpenses += amt;
+          }
         });
       }
 
       totalSales = round2_(totalSales);
       totalCost = round2_(totalCost);
       totalExpenses = round2_(totalExpenses);
+      dailyExpenses = round2_(dailyExpenses);
+      capexExpenses = round2_(capexExpenses);
+      restockExpenses = round2_(restockExpenses);
       allExpensesTotal = round2_(allExpensesTotal);
       const netCash = round2_(totalSales - totalExpenses);
       const netProfit = round2_(totalSales - totalCost - totalExpenses);
+      const realProfit = round2_(totalSales - totalCost - dailyExpenses);
       return ContentService.createTextOutput(JSON.stringify({
         ok: true,
         date: targetDate,
@@ -744,10 +762,14 @@ function doPost(e) {
         totalCost: totalCost,
         expenseCount: expenseCount,
         totalExpenses: totalExpenses,
+        dailyExpenses: dailyExpenses,
+        capexExpenses: capexExpenses,
+        restockExpenses: restockExpenses,
         allExpenseCount: allExpenseCount,
         allExpensesTotal: allExpensesTotal,
         netCash: netCash,
         netProfit: netProfit,
+        realProfit: realProfit,
         billIds: billIds,
         expenseIds: expenseIds,
         allExpenseIds: allExpenseIds,
