@@ -564,6 +564,9 @@ function updateKpiSyncLabel(text, tone = 'muted') {
   );
 }
 
+const REQUIRED_API_VERSION = '2026-12-27.1';
+let hasWarnedApiVersionMismatch = false;
+
 async function loadTodayKpiFromSheet(manual = false) {
   const url = (appState?.settings?.webhookUrl || '').trim();
   if (!url) {
@@ -584,8 +587,18 @@ async function loadTodayKpiFromSheet(manual = false) {
     sheetTodayKpi = json;
     renderHeaderAndKPIs();
     if (typeof renderExpenses === 'function') renderExpenses();
-    updateKpiSyncLabel(`KPI ซิงก์จากชีทแล้ว (${formatTimeTH(json.fetchedAt || new Date().toISOString())})`, 'ok');
-    if (manual) showToast('ซิงก์ยอด KPI จาก Google Sheet เรียบร้อย');
+    const serverApiVersion = String(json.apiVersion || '').trim();
+    if (!serverApiVersion || serverApiVersion < REQUIRED_API_VERSION) {
+      updateKpiSyncLabel(`⚠ Apps Script เวอร์ชันเก่า (${serverApiVersion || 'ไม่ระบุ'}) — กรุณาอัปเดต Code.gs ก่อนปิดบ่อ`, 'error');
+      if (!hasWarnedApiVersionMismatch || manual) {
+        hasWarnedApiVersionMismatch = true;
+        showToast('พบ Apps Script เวอร์ชันเก่า กรุณาอัปเดต Code.gs (Manage deployments → New version) ก่อนบันทึกปิดบ่อ', 'error');
+      }
+    } else {
+      hasWarnedApiVersionMismatch = false;
+      updateKpiSyncLabel(`KPI ซิงก์จากชีทแล้ว (${formatTimeTH(json.fetchedAt || new Date().toISOString())})`, 'ok');
+      if (manual) showToast('ซิงก์ยอด KPI จาก Google Sheet เรียบร้อย');
+    }
     return true;
   } catch (e) {
     console.error(e);

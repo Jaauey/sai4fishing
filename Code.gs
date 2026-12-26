@@ -1,3 +1,5 @@
+const API_VERSION = '2026-12-27.1';
+
 function doGet() {
   return HtmlService.createHtmlOutputFromFile('index')
     .setTitle('บ่อตกปลาสาย 4 ฟิชชิ่ง - ระบบจัดการบ่อ (POS)')
@@ -348,6 +350,49 @@ function sheetHasTimeCol_(sheet) {
   return false;
 }
 
+function colIndexToLetter_(idx0) {
+  let n = Number(idx0);
+  if (isNaN(n) || n < 0) return 'A';
+  let letter = '';
+  n = Math.floor(n) + 1;
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    letter = String.fromCharCode(65 + rem) + letter;
+    n = Math.floor((n - 1) / 26);
+  }
+  return letter;
+}
+
+function getHeaderIndexMap_(sheet) {
+  const map = {};
+  if (!sheet || sheet.getLastRow() === 0) return map;
+  const lastCol = sheet.getLastColumn();
+  if (lastCol < 1) return map;
+  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  headers.forEach(function(h, i) {
+    const key = String(h || '').replace(/\s+/g, '');
+    if (key && map[key] === undefined) map[key] = i;
+  });
+  return map;
+}
+
+function buildRowByHeaders_(sheet, defaultHeaders, valueMap) {
+  let headers = defaultHeaders;
+  if (sheet && sheet.getLastRow() > 0 && sheet.getLastColumn() > 0) {
+    headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) {
+      return String(h || '');
+    });
+  }
+  const normalizedMap = {};
+  Object.keys(valueMap || {}).forEach(function(k) {
+    normalizedMap[String(k || '').replace(/\s+/g, '')] = valueMap[k];
+  });
+  return headers.map(function(h) {
+    const key = String(h || '').replace(/\s+/g, '');
+    return Object.prototype.hasOwnProperty.call(normalizedMap, key) ? normalizedMap[key] : '';
+  });
+}
+
 function recalcDailySummary_(ss, dateVal) {
   const dKey = normalizeDateKey_(dateVal || '');
   if (!dKey) return null;
@@ -446,38 +491,36 @@ function recalcDailySummary_(ss, dateVal) {
     targetRow = emptyIdx >= 0 ? (emptyIdx + 2) : (summarySheet.getLastRow() + 1);
   }
   safeSetNumberFormat_(summarySheet.getRange(targetRow, 1), '@').setValue(dKey);
-  const existingFormulaB = String(summarySheet.getRange(targetRow, 2).getFormula() || '');
-  if (!existingFormulaB) {
-    const formulaRow = [
-      '=IF(A' + targetRow + '="","",COUNTIF(\'รายละเอียดบิล\'!$B$2:$B,A' + targetRow + '))',
-      '=IF(A' + targetRow + '="","",IFERROR(SUM(MAP(\'รายละเอียดบิล\'!$B$2:$B,\'รายละเอียดบิล\'!$G$2:$G,\'รายละเอียดบิล\'!$H$2:$H,LAMBDA(d,t,r,IF(AND(d=A' + targetRow + ',t<>"ไม่เปิดบิล/ชั่งปลาออก",r<>""),SUM(ARRAYFORMULA(IFERROR(VALUE(REGEXEXTRACT(SPLIT(TO_TEXT(r),","),"x\\s*(\\d+)")),0))),0)))),0))',
-      '=IF(A' + targetRow + '="","",SUMIF(\'รายละเอียดบิล\'!$B$2:$B,A' + targetRow + ',\'รายละเอียดบิล\'!$J$2:$J))',
-      '=IF(A' + targetRow + '="","",SUMIFS(\'ประวัติชำระและสลิป\'!$H$2:$H,\'ประวัติชำระและสลิป\'!$B$2:$B,A' + targetRow + ',\'ประวัติชำระและสลิป\'!$G$2:$G,"*เงินสด*"))',
-      '=IF(A' + targetRow + '="","",SUMIFS(\'ประวัติชำระและสลิป\'!$H$2:$H,\'ประวัติชำระและสลิป\'!$B$2:$B,A' + targetRow + ',\'ประวัติชำระและสลิป\'!$G$2:$G,"*โอน*"))',
-      '=IF(A' + targetRow + '="","",SUMIFS(\'ประวัติชำระและสลิป\'!$H$2:$H,\'ประวัติชำระและสลิป\'!$B$2:$B,A' + targetRow + ',\'ประวัติชำระและสลิป\'!$G$2:$G,"<>*เงินสด*",\'ประวัติชำระและสลิป\'!$G$2:$G,"<>*โอน*",\'ประวัติชำระและสลิป\'!$G$2:$G,"<>"))',
-      '=IF(A' + targetRow + '="","",SUMIF(\'รายละเอียดบิล\'!$B$2:$B,A' + targetRow + ',\'รายละเอียดบิล\'!$M$2:$M))',
-      '=IF(A' + targetRow + '="","",SUMIF(\'รายละเอียดบิล\'!$B$2:$B,A' + targetRow + ',\'รายละเอียดบิล\'!$N$2:$N))',
-      '=IF(A' + targetRow + '="","",H' + targetRow + '-I' + targetRow + ')',
-      '=IF(A' + targetRow + '="","",SUMIF(\'บันทึกรายจ่าย\'!$B$2:$B,A' + targetRow + ',\'บันทึกรายจ่าย\'!$F$2:$F))',
-      '=IF(A' + targetRow + '="","",J' + targetRow + '-K' + targetRow + ')',
-      '=IF(A' + targetRow + '="","",K' + targetRow + '-N' + targetRow + '-O' + targetRow + ')',
-      '=IF(A' + targetRow + '="","",SUMIFS(\'บันทึกรายจ่าย\'!$F$2:$F,\'บันทึกรายจ่าย\'!$B$2:$B,A' + targetRow + ',\'บันทึกรายจ่าย\'!$K$2:$K,"ลงทุน/ต่อเติมร้าน"))',
-      '=IF(A' + targetRow + '="","",SUMIFS(\'บันทึกรายจ่าย\'!$F$2:$F,\'บันทึกรายจ่าย\'!$B$2:$B,A' + targetRow + ',\'บันทึกรายจ่าย\'!$K$2:$K,"ซื้อของมาขายเพิ่ม"))',
-      '=IF(A' + targetRow + '="","",J' + targetRow + '-M' + targetRow + ')',
-      '=IF(A' + targetRow + '="","",SUMIFS(\'ประวัติกิจกรรม\'!$M$2:$M,\'ประวัติกิจกรรม\'!$B$2:$B,A' + targetRow + ',\'ประวัติกิจกรรม\'!$N$2:$N,"ใช้งานอยู่",\'ประวัติกิจกรรม\'!$T$2:$T,"แจกลูกค้า"))',
-      '=IF(A' + targetRow + '="","",SUMIFS(\'ประวัติกิจกรรม\'!$M$2:$M,\'ประวัติกิจกรรม\'!$B$2:$B,A' + targetRow + ',\'ประวัติกิจกรรม\'!$N$2:$N,"ใช้งานอยู่",\'ประวัติกิจกรรม\'!$T$2:$T,"คนในร้านเบิกใช้"))'
-    ];
-    summarySheet.getRange(targetRow, 2, 1, formulaRow.length).setFormulas([formulaRow]);
-  } else if (!String(summarySheet.getRange(targetRow, 13).getFormula() || '')) {
-    const extFormulas = [
-      '=IF(A' + targetRow + '="","",K' + targetRow + '-N' + targetRow + '-O' + targetRow + ')',
-      '=IF(A' + targetRow + '="","",SUMIFS(\'บันทึกรายจ่าย\'!$F$2:$F,\'บันทึกรายจ่าย\'!$B$2:$B,A' + targetRow + ',\'บันทึกรายจ่าย\'!$K$2:$K,"ลงทุน/ต่อเติมร้าน"))',
-      '=IF(A' + targetRow + '="","",SUMIFS(\'บันทึกรายจ่าย\'!$F$2:$F,\'บันทึกรายจ่าย\'!$B$2:$B,A' + targetRow + ',\'บันทึกรายจ่าย\'!$K$2:$K,"ซื้อของมาขายเพิ่ม"))',
-      '=IF(A' + targetRow + '="","",J' + targetRow + '-M' + targetRow + ')',
-      '=IF(A' + targetRow + '="","",SUMIFS(\'ประวัติกิจกรรม\'!$M$2:$M,\'ประวัติกิจกรรม\'!$B$2:$B,A' + targetRow + ',\'ประวัติกิจกรรม\'!$N$2:$N,"ใช้งานอยู่",\'ประวัติกิจกรรม\'!$T$2:$T,"แจกลูกค้า"))',
-      '=IF(A' + targetRow + '="","",SUMIFS(\'ประวัติกิจกรรม\'!$M$2:$M,\'ประวัติกิจกรรม\'!$B$2:$B,A' + targetRow + ',\'ประวัติกิจกรรม\'!$N$2:$N,"ใช้งานอยู่",\'ประวัติกิจกรรม\'!$T$2:$T,"คนในร้านเบิกใช้"))'
-    ];
-    summarySheet.getRange(targetRow, 13, 1, extFormulas.length).setFormulas([extFormulas]);
+  const formulaRow = [
+    '=IF(A' + targetRow + '="","",COUNTIF(\'รายละเอียดบิล\'!$B$2:$B,A' + targetRow + '))',
+    '=IF(A' + targetRow + '="","",IFERROR(SUM(MAP(\'รายละเอียดบิล\'!$B$2:$B,\'รายละเอียดบิล\'!$G$2:$G,\'รายละเอียดบิล\'!$H$2:$H,LAMBDA(d,t,r,IF(AND(d=A' + targetRow + ',t<>"ไม่เปิดบิล/ชั่งปลาออก",r<>""),SUM(ARRAYFORMULA(IFERROR(VALUE(REGEXEXTRACT(SPLIT(TO_TEXT(r),","),"x\\s*(\\d+)")),0))),0)))),0))',
+    '=IF(A' + targetRow + '="","",SUMIF(\'รายละเอียดบิล\'!$B$2:$B,A' + targetRow + ',\'รายละเอียดบิล\'!$J$2:$J))',
+    '=IF(A' + targetRow + '="","",SUMIFS(\'ประวัติชำระและสลิป\'!$H$2:$H,\'ประวัติชำระและสลิป\'!$B$2:$B,A' + targetRow + ',\'ประวัติชำระและสลิป\'!$G$2:$G,"*เงินสด*"))',
+    '=IF(A' + targetRow + '="","",SUMIFS(\'ประวัติชำระและสลิป\'!$H$2:$H,\'ประวัติชำระและสลิป\'!$B$2:$B,A' + targetRow + ',\'ประวัติชำระและสลิป\'!$G$2:$G,"*โอน*"))',
+    '=IF(A' + targetRow + '="","",SUMIFS(\'ประวัติชำระและสลิป\'!$H$2:$H,\'ประวัติชำระและสลิป\'!$B$2:$B,A' + targetRow + ',\'ประวัติชำระและสลิป\'!$G$2:$G,"<>*เงินสด*",\'ประวัติชำระและสลิป\'!$G$2:$G,"<>*โอน*",\'ประวัติชำระและสลิป\'!$G$2:$G,"<>"))',
+    '=IF(A' + targetRow + '="","",SUMIF(\'รายละเอียดบิล\'!$B$2:$B,A' + targetRow + ',\'รายละเอียดบิล\'!$M$2:$M))',
+    '=IF(A' + targetRow + '="","",SUMIF(\'รายละเอียดบิล\'!$B$2:$B,A' + targetRow + ',\'รายละเอียดบิล\'!$N$2:$N))',
+    '=IF(A' + targetRow + '="","",H' + targetRow + '-I' + targetRow + ')',
+    '=IF(A' + targetRow + '="","",SUMIF(\'บันทึกรายจ่าย\'!$B$2:$B,A' + targetRow + ',\'บันทึกรายจ่าย\'!$F$2:$F))',
+    '=IF(A' + targetRow + '="","",J' + targetRow + '-K' + targetRow + ')',
+    '=IF(A' + targetRow + '="","",K' + targetRow + '-N' + targetRow + '-O' + targetRow + ')',
+    '=IF(A' + targetRow + '="","",SUMIFS(\'บันทึกรายจ่าย\'!$F$2:$F,\'บันทึกรายจ่าย\'!$B$2:$B,A' + targetRow + ',\'บันทึกรายจ่าย\'!$K$2:$K,"ลงทุน/ต่อเติมร้าน"))',
+    '=IF(A' + targetRow + '="","",SUMIFS(\'บันทึกรายจ่าย\'!$F$2:$F,\'บันทึกรายจ่าย\'!$B$2:$B,A' + targetRow + ',\'บันทึกรายจ่าย\'!$K$2:$K,"ซื้อของมาขายเพิ่ม"))',
+    '=IF(A' + targetRow + '="","",J' + targetRow + '-M' + targetRow + ')',
+    '=IF(A' + targetRow + '="","",SUMIFS(\'ประวัติกิจกรรม\'!$M$2:$M,\'ประวัติกิจกรรม\'!$B$2:$B,A' + targetRow + ',\'ประวัติกิจกรรม\'!$N$2:$N,"ใช้งานอยู่",\'ประวัติกิจกรรม\'!$T$2:$T,"แจกลูกค้า"))',
+    '=IF(A' + targetRow + '="","",SUMIFS(\'ประวัติกิจกรรม\'!$M$2:$M,\'ประวัติกิจกรรม\'!$B$2:$B,A' + targetRow + ',\'ประวัติกิจกรรม\'!$N$2:$N,"ใช้งานอยู่",\'ประวัติกิจกรรม\'!$T$2:$T,"คนในร้านเบิกใช้"))'
+  ];
+  // Never overwrite any cell in B:R that already contains a formula
+  const existingFormulas = summarySheet.getRange(targetRow, 2, 1, formulaRow.length).getFormulas()[0];
+  let hasMissingFormula = false;
+  const mergedFormulas = formulaRow.map(function(f, idx) {
+    const cur = String(existingFormulas[idx] || '').trim();
+    if (cur) return cur;
+    hasMissingFormula = true;
+    return f;
+  });
+  if (hasMissingFormula) {
+    summarySheet.getRange(targetRow, 2, 1, mergedFormulas.length).setFormulas([mergedFormulas]);
   }
   formatSheetAsTable_(summarySheet, summaryHeaders, { headerBg: '#14532d', weightCols: [4], currencyCols: [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18] });
   return { date: dKey, billCount: rBillCount, totalRods: rTotalRods, totalFishKg: rTotalFishKg, cash: rCash, transfer: rTransfer, other: rOther, totalSales: rTotalSales, totalCost: rTotalCost, grossProfit: rGrossProfit, totalExpenses: rExpenses, netProfit: rNetProfit };
@@ -756,6 +799,7 @@ function doPost(e) {
       const realProfit = round2_(totalSales - totalCost - dailyExpenses);
       return ContentService.createTextOutput(JSON.stringify({
         ok: true,
+        apiVersion: API_VERSION,
         date: targetDate,
         billCount: billCount,
         totalSales: totalSales,
@@ -1120,7 +1164,7 @@ function doPost(e) {
           });
         }
       }
-      return ContentService.createTextOutput(JSON.stringify({ ok: true, date: targetDate, bills: bills, summaries: summaries })).setMimeType(ContentService.MimeType.JSON);
+      return ContentService.createTextOutput(JSON.stringify({ ok: true, apiVersion: API_VERSION, date: targetDate, bills: bills, summaries: summaries })).setMimeType(ContentService.MimeType.JSON);
     }
 
     if (action === 'expense') {
@@ -1157,14 +1201,27 @@ function doPost(e) {
           thumbUrl = toDriveThumbnailUrl_(exp.imageUrl);
         }
         const nextRow = expSheet.getLastRow() + 1;
-        const imgColLetter = expHasTime ? 'I' : 'H';
+        const expHeaderMap = getHeaderIndexMap_(expSheet);
+        const imgColIdx = expHeaderMap['ลิงก์ภาพบิล'] !== undefined ? expHeaderMap['ลิงก์ภาพบิล'] : (expHasTime ? 8 : 7);
+        const imgColLetter = colIndexToLetter_(imgColIdx);
         const imageFormula = thumbUrl ? ('=IMAGE(' + imgColLetter + nextRow + ')') : '';
         const rawExpGroup = String(exp.expenseGroup || 'รายจ่ายประจำวัน').trim();
         const allowedExpGroups = ['รายจ่ายประจำวัน', 'ลงทุน/ต่อเติมร้าน', 'ซื้อของมาขายเพิ่ม'];
         const expGroupVal = allowedExpGroups.indexOf(rawExpGroup) >= 0 ? rawExpGroup : 'รายจ่ายประจำวัน';
-        const expRow = expHasTime
-          ? [safeCell_(expId), String(exp.date || ''), safeCell_(String(exp.time || '')), safeCell_(exp.category || ''), safeCell_(exp.title || ''), exp.amount || 0, safeCell_(exp.paymentMethodLabel || ''), safeCell_(exp.note || ''), thumbUrl, imageFormula, safeCell_(expGroupVal)]
-          : [safeCell_(expId), String(exp.date || ''), safeCell_(exp.category || ''), safeCell_(exp.title || ''), exp.amount || 0, safeCell_(exp.paymentMethodLabel || ''), safeCell_(exp.note || ''), thumbUrl, imageFormula, safeCell_(expGroupVal)];
+        const expValueMap = {
+          'รหัสรายจ่าย': safeCell_(expId),
+          'วันที่จ่าย': String(exp.date || ''),
+          'เวลา': safeCell_(String(exp.time || '')),
+          'หมวดหมู่': safeCell_(exp.category || ''),
+          'รายการ/ร้านค้า': safeCell_(exp.title || ''),
+          'จำนวนเงิน': exp.amount || 0,
+          'ช่องทางจ่าย': safeCell_(exp.paymentMethodLabel || ''),
+          'หมายเหตุ': safeCell_(exp.note || ''),
+          'ลิงก์ภาพบิล': thumbUrl,
+          'ตัวอย่างภาพบิล': imageFormula,
+          'กลุ่มรายจ่าย': safeCell_(expGroupVal)
+        };
+        const expRow = buildRowByHeaders_(expSheet, expHeaders, expValueMap);
         expSheet.appendRow(expRow);
         safeSetNumberFormat_(expSheet.getRange(nextRow, 2), '@');
         if (expHasTime) safeSetNumberFormat_(expSheet.getRange(nextRow, 3), '@');
