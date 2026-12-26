@@ -129,6 +129,21 @@ function renderHistory() {
   const sheetKpiEl = document.getElementById('history-sheet-kpi');
   if (sheetKpiEl) {
     if (activeSheetKpi) {
+      const hasDailyGroup = activeSheetKpi.dailyExpenses !== undefined;
+      const dailyExp = hasDailyGroup ? (Number(activeSheetKpi.dailyExpenses) || 0) : (Number(activeSheetKpi.totalExpenses) || 0);
+      const capexExp = Number(activeSheetKpi.capexExpenses) || 0;
+      const restockExp = Number(activeSheetKpi.restockExpenses) || 0;
+      const realProfit = activeSheetKpi.realProfit !== undefined
+        ? (Number(activeSheetKpi.realProfit) || 0)
+        : (activeSheetKpi.netProfit !== undefined ? (Number(activeSheetKpi.netProfit) || 0) : 0);
+      const nonOpParts = [];
+      if (capexExp > 0) nonOpParts.push(`ลงทุน ${formatCurrency(capexExp)}`);
+      if (restockExp > 0) nonOpParts.push(`ซื้อของเพิ่ม ${formatCurrency(restockExp)}`);
+      const nonOpNote = nonOpParts.length ? `ไม่หัก: ${nonOpParts.join(' • ')}` : 'ไม่มีลงทุน/ซื้อของเพิ่ม';
+      const totalExpNote = (capexExp > 0 || restockExp > 0) ? `รวมทั้งหมด ${formatCurrency(activeSheetKpi.totalExpenses)}` : '';
+      const profitBoxClass = realProfit < 0 ? 'bg-rose-50 border-rose-300' : 'bg-emerald-50 border-emerald-300';
+      const profitLabelClass = realProfit < 0 ? 'text-rose-800' : 'text-emerald-800';
+      const profitValClass = realProfit < 0 ? 'text-rose-700' : 'text-emerald-900';
       sheetKpiEl.classList.remove('hidden');
       sheetKpiEl.innerHTML = `
         <div class="bg-white rounded-2xl border border-sky-200 p-3.5 space-y-2.5">
@@ -138,8 +153,8 @@ function renderHistory() {
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             <div class="bg-slate-50 rounded-xl border border-slate-200 p-3"><p class="text-[11px] text-slate-500">คันเบ็ดรวม</p><p class="text-lg font-extrabold text-slate-900 tabular-nums mt-0.5">${Number(activeSheetKpi.totalRods) || 0} คัน</p></div>
             <div class="bg-cyan-50/70 rounded-xl border border-cyan-200 p-3"><p class="text-[11px] text-cyan-800">ปลาชั่งออก</p><p class="text-lg font-extrabold text-cyan-900 tabular-nums mt-0.5">${(Number(activeSheetKpi.totalFishKg) || 0).toFixed(2)} กก.</p></div>
-            <div class="bg-amber-50/70 rounded-xl border border-amber-200 p-3"><p class="text-[11px] text-amber-800">รายจ่ายรวม</p><p class="text-lg font-extrabold text-amber-900 tabular-nums mt-0.5">${formatCurrency(activeSheetKpi.totalExpenses)}</p></div>
-            <div class="bg-emerald-50 rounded-xl border border-emerald-300 p-3"><p class="text-[11px] text-emerald-800">คงเหลือสุทธิ (หักต้นทุน+รายจ่าย)</p><p class="text-lg font-extrabold text-emerald-900 tabular-nums mt-0.5">${formatCurrency(activeSheetKpi.netProfit)}</p></div>
+            <div class="bg-amber-50/70 rounded-xl border border-amber-200 p-3"><p class="text-[11px] text-amber-800">รายจ่ายประจำวัน</p><p class="text-lg font-extrabold text-amber-900 tabular-nums mt-0.5">${formatCurrency(dailyExp)}</p>${totalExpNote ? `<p class="text-[10px] text-amber-700/80 tabular-nums mt-0.5 truncate">${totalExpNote}</p>` : ''}</div>
+            <div class="${profitBoxClass} rounded-xl border p-3"><p class="text-[11px] ${profitLabelClass}">กำไรจริงประจำวัน</p><p class="text-lg font-extrabold ${profitValClass} tabular-nums mt-0.5">${formatCurrency(realProfit)}</p><p class="text-[10px] text-slate-500 tabular-nums mt-0.5 truncate">${nonOpNote}</p></div>
           </div>
         </div>
       `;

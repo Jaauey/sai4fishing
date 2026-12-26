@@ -1085,11 +1085,19 @@ function doPost(e) {
       }
       const summaries = [];
       if (summarySheet && summarySheet.getLastRow() > 1) {
-        const sRows = summarySheet.getRange(2, 1, summarySheet.getLastRow() - 1, 12).getValues();
+        const sColCount = Math.max(12, Math.min(18, summarySheet.getLastColumn()));
+        const sRows = summarySheet.getRange(2, 1, summarySheet.getLastRow() - 1, sColCount).getValues();
         for (let j = sRows.length - 1; j >= 0; j--) {
           const s = sRows[j];
           const sDate = normalizeDateKey_(s[0]);
           if (targetDate && sDate !== targetDate) continue;
+          const hasExt = sColCount >= 16 && s[12] !== '' && s[12] !== null && s[12] !== undefined;
+          const totalExpVal = Number(s[10]) || 0;
+          const grossVal = Number(s[9]) || 0;
+          const dailyExpVal = hasExt ? (Number(s[12]) || 0) : totalExpVal;
+          const capexVal = sColCount >= 14 ? (Number(s[13]) || 0) : 0;
+          const restockVal = sColCount >= 15 ? (Number(s[14]) || 0) : 0;
+          const realProfitVal = hasExt ? (Number(s[15]) || 0) : (grossVal - dailyExpVal);
           summaries.push({
             date: sDate,
             billCount: Number(s[1]) || 0,
@@ -1100,9 +1108,15 @@ function doPost(e) {
             otherTotal: Number(s[6]) || 0,
             grandTotal: Number(s[7]) || 0,
             totalProductCost: Number(s[8]) || 0,
-            grossProfit: Number(s[9]) || 0,
-            totalExpenses: Number(s[10]) || 0,
-            netProfit: Number(s[11]) || 0
+            grossProfit: grossVal,
+            totalExpenses: totalExpVal,
+            netProfit: Number(s[11]) || 0,
+            dailyExpenses: dailyExpVal,
+            capexExpenses: capexVal,
+            restockExpenses: restockVal,
+            realProfit: realProfitVal,
+            promoGiftCost: sColCount >= 17 ? (Number(s[16]) || 0) : 0,
+            internalUseCost: sColCount >= 18 ? (Number(s[17]) || 0) : 0
           });
         }
       }
