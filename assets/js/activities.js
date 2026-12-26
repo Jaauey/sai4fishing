@@ -356,6 +356,7 @@ function submitActivityBill() {
   const linkedBillId = document.getElementById('ab-linked-bill')?.value || '';
   const linkedBill = linkedBillId ? (appState.bills || []).find((b) => b.id === linkedBillId) : null;
   const linkedBillNo = linkedBill ? String(linkedBill.billNo || '') : '';
+  const distributionType = document.getElementById('ab-distribution-type')?.value === 'คนในร้านเบิกใช้' ? 'คนในร้านเบิกใช้' : 'แจกลูกค้า';
   const recipient = (document.getElementById('ab-recipient')?.value || '').trim();
   const note = (document.getElementById('ab-note')?.value || '').trim();
   const cashAmount = Math.max(0, round2(Number(document.getElementById('ab-cash-amount')?.value) || 0));
@@ -405,8 +406,9 @@ function submitActivityBill() {
     const exp = {
       id: expenseId,
       date: today,
-      category: 'รางวัล/กิจกรรม/แจกฟรี',
-      title: `รางวัล: ${eventName || actId}${ticketNo ? ' (ตั๋ว #' + ticketNo + ')' : ''}${recipient ? ' - ' + recipient : ''}`,
+      category: distributionType === 'คนในร้านเบิกใช้' ? 'อื่นๆ' : 'รางวัล/กิจกรรม/แจกฟรี',
+      expenseGroup: 'รายจ่ายประจำวัน',
+      title: `${distributionType === 'คนในร้านเบิกใช้' ? 'เบิกใช้ภายใน' : 'รางวัล'}: ${eventName || actId}${ticketNo ? ' (ตั๋ว #' + ticketNo + ')' : ''}${recipient ? ' - ' + recipient : ''}`,
       amount: cashAmount,
       paymentMethod,
       note: note || `อัตโนมัติจากบิลกิจกรรม ${actId}`,
@@ -425,6 +427,7 @@ function submitActivityBill() {
     date: today,
     createdAt: nowIso,
     type: billType,
+    distributionType,
     ticketNumber: ticketNo,
     claimRound,
     eventName,
@@ -514,6 +517,7 @@ function renderActivityHistory() {
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold ${badgeCls}">${badgeText}</span>
+                <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold ${(l.distributionType === 'คนในร้านเบิกใช้') ? 'bg-indigo-100 text-indigo-800 border border-indigo-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}">${(l.distributionType === 'คนในร้านเบิกใช้') ? 'คนในร้านเบิกใช้' : 'แจกลูกค้า'}</span>
                 ${l.id ? `<span class="text-[11px] font-bold text-slate-700 tabular-nums">${escapeHtml(l.id)}</span>` : ''}
                 ${tNo ? `<span class="px-2 py-0.5 rounded-md bg-fuchsia-50 border border-fuchsia-200 text-[10px] font-extrabold text-fuchsia-800">ตั๋ว #${tNo}${l.claimRound ? ` • ครั้งที่ ${l.claimRound}` : ''}</span>` : ''}
                 <span class="text-[11px] text-slate-400">${escapeHtml(l.date || '')}${l.createdAt ? ` • ${formatTimeTH(l.createdAt)} น.` : ''}</span>

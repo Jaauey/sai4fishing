@@ -73,7 +73,7 @@ function appendDailyActivitySnapshot_(ss, dateVal, activityItems) {
     'รหัสบิลกิจกรรม', 'วันที่', 'เวลา', 'เลขบิล', 'เลขตั๋ว', 'รอบที่',
     'กิจกรรม', 'บิลที่ผูก', 'ผู้รับ/ซุ้ม', 'ประเภท', 'รายการของแจก',
     'เงินรางวัล', 'ต้นทุนรวม', 'สถานะ', 'หมายเหตุ', 'ลิงก์ใบเสร็จ', 'ตัวอย่างใบเสร็จ',
-    'ลิงก์รูปมอบรางวัล', 'ตัวอย่างรูปมอบรางวัล'
+    'ลิงก์รูปมอบรางวัล', 'ตัวอย่างรูปมอบรางวัล', 'แจกให้ใคร'
   ];
   const colCount = headers.length;
   if (actSheet.getLastRow() === 0 || actSheet.getRange(1, 1).getValue() !== 'รหัสบิลกิจกรรม' || actSheet.getLastColumn() < colCount) {
@@ -82,7 +82,7 @@ function appendDailyActivitySnapshot_(ss, dateVal, activityItems) {
       .setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
     actSheet.setRowHeight(1, 38);
     actSheet.setFrozenRows(1);
-    const widths = [165, 100, 75, 145, 78, 70, 150, 95, 140, 105, 220, 105, 105, 105, 180, 175, 110, 175, 110];
+    const widths = [165, 100, 75, 145, 78, 70, 150, 95, 140, 105, 220, 105, 105, 105, 180, 175, 110, 175, 110, 140];
     widths.forEach(function(w, i) { actSheet.setColumnWidth(i + 1, w); });
   }
 
@@ -166,7 +166,8 @@ function appendDailyActivitySnapshot_(ss, dateVal, activityItems) {
       receiptLink,
       receiptFormula,
       handoverLink,
-      handoverFormula
+      handoverFormula,
+      safeCell_(String(it.distributionType || 'แจกลูกค้า').trim() || 'แจกลูกค้า')
     ];
   });
 
@@ -352,7 +353,7 @@ function recalcDailySummary_(ss, dateVal) {
   if (!dKey) return null;
   const round2_ = function(n) { return Math.round((Number(n) || 0) * 100) / 100; };
   const summarySheet = ss.getSheetByName('สรุปยอดขายรายวัน') || ss.insertSheet('สรุปยอดขายรายวัน');
-  const summaryHeaders = ['วันที่', 'จำนวนบิล', 'คันเบ็ดรวม', 'ปลาชั่งออก(กก.)', 'เงินสด', 'โอนเงิน/QR', 'อื่นๆ', 'รายรับรวม', 'ต้นทุนสินค้า', 'กำไรขั้นต้น(หักต้นทุน)', 'รายจ่ายรวม', 'กำไรสุทธิ'];
+  const summaryHeaders = ['วันที่', 'จำนวนบิล', 'คันเบ็ดรวม', 'ปลาชั่งออก(กก.)', 'เงินสด', 'โอนเงิน/QR', 'อื่นๆ', 'รายรับรวม', 'ต้นทุนสินค้า', 'กำไรขั้นต้น(หักต้นทุน)', 'รายจ่ายรวม', 'กำไรสุทธิ', 'รายจ่ายประจำวัน', 'ลงทุน/ต่อเติมร้าน', 'ซื้อของมาขายเพิ่ม', 'กำไรจริงประจำวัน', 'ต้นทุนของแจกลูกค้า', 'ต้นทุนคนในร้านเบิก'];
   if (summarySheet.getLastRow() === 0) summarySheet.appendRow(summaryHeaders);
 
   const billsSheet = ss.getSheetByName('รายละเอียดบิล');
@@ -458,11 +459,27 @@ function recalcDailySummary_(ss, dateVal) {
       '=IF(A' + targetRow + '="","",SUMIF(\'รายละเอียดบิล\'!$B$2:$B,A' + targetRow + ',\'รายละเอียดบิล\'!$N$2:$N))',
       '=IF(A' + targetRow + '="","",H' + targetRow + '-I' + targetRow + ')',
       '=IF(A' + targetRow + '="","",SUMIF(\'บันทึกรายจ่าย\'!$B$2:$B,A' + targetRow + ',\'บันทึกรายจ่าย\'!$F$2:$F))',
-      '=IF(A' + targetRow + '="","",J' + targetRow + '-K' + targetRow + ')'
+      '=IF(A' + targetRow + '="","",J' + targetRow + '-K' + targetRow + ')',
+      '=IF(A' + targetRow + '="","",K' + targetRow + '-N' + targetRow + '-O' + targetRow + ')',
+      '=IF(A' + targetRow + '="","",SUMIFS(\'บันทึกรายจ่าย\'!$F$2:$F,\'บันทึกรายจ่าย\'!$B$2:$B,A' + targetRow + ',\'บันทึกรายจ่าย\'!$K$2:$K,"ลงทุน/ต่อเติมร้าน"))',
+      '=IF(A' + targetRow + '="","",SUMIFS(\'บันทึกรายจ่าย\'!$F$2:$F,\'บันทึกรายจ่าย\'!$B$2:$B,A' + targetRow + ',\'บันทึกรายจ่าย\'!$K$2:$K,"ซื้อของมาขายเพิ่ม"))',
+      '=IF(A' + targetRow + '="","",J' + targetRow + '-M' + targetRow + ')',
+      '=IF(A' + targetRow + '="","",SUMIFS(\'ประวัติกิจกรรม\'!$M$2:$M,\'ประวัติกิจกรรม\'!$B$2:$B,A' + targetRow + ',\'ประวัติกิจกรรม\'!$N$2:$N,"ใช้งานอยู่",\'ประวัติกิจกรรม\'!$T$2:$T,"แจกลูกค้า"))',
+      '=IF(A' + targetRow + '="","",SUMIFS(\'ประวัติกิจกรรม\'!$M$2:$M,\'ประวัติกิจกรรม\'!$B$2:$B,A' + targetRow + ',\'ประวัติกิจกรรม\'!$N$2:$N,"ใช้งานอยู่",\'ประวัติกิจกรรม\'!$T$2:$T,"คนในร้านเบิกใช้"))'
     ];
     summarySheet.getRange(targetRow, 2, 1, formulaRow.length).setFormulas([formulaRow]);
+  } else if (!String(summarySheet.getRange(targetRow, 13).getFormula() || '')) {
+    const extFormulas = [
+      '=IF(A' + targetRow + '="","",K' + targetRow + '-N' + targetRow + '-O' + targetRow + ')',
+      '=IF(A' + targetRow + '="","",SUMIFS(\'บันทึกรายจ่าย\'!$F$2:$F,\'บันทึกรายจ่าย\'!$B$2:$B,A' + targetRow + ',\'บันทึกรายจ่าย\'!$K$2:$K,"ลงทุน/ต่อเติมร้าน"))',
+      '=IF(A' + targetRow + '="","",SUMIFS(\'บันทึกรายจ่าย\'!$F$2:$F,\'บันทึกรายจ่าย\'!$B$2:$B,A' + targetRow + ',\'บันทึกรายจ่าย\'!$K$2:$K,"ซื้อของมาขายเพิ่ม"))',
+      '=IF(A' + targetRow + '="","",J' + targetRow + '-M' + targetRow + ')',
+      '=IF(A' + targetRow + '="","",SUMIFS(\'ประวัติกิจกรรม\'!$M$2:$M,\'ประวัติกิจกรรม\'!$B$2:$B,A' + targetRow + ',\'ประวัติกิจกรรม\'!$N$2:$N,"ใช้งานอยู่",\'ประวัติกิจกรรม\'!$T$2:$T,"แจกลูกค้า"))',
+      '=IF(A' + targetRow + '="","",SUMIFS(\'ประวัติกิจกรรม\'!$M$2:$M,\'ประวัติกิจกรรม\'!$B$2:$B,A' + targetRow + ',\'ประวัติกิจกรรม\'!$N$2:$N,"ใช้งานอยู่",\'ประวัติกิจกรรม\'!$T$2:$T,"คนในร้านเบิกใช้"))'
+    ];
+    summarySheet.getRange(targetRow, 13, 1, extFormulas.length).setFormulas([extFormulas]);
   }
-  formatSheetAsTable_(summarySheet, summaryHeaders, { headerBg: '#14532d', weightCols: [4], currencyCols: [5, 6, 7, 8, 9, 10, 11, 12] });
+  formatSheetAsTable_(summarySheet, summaryHeaders, { headerBg: '#14532d', weightCols: [4], currencyCols: [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18] });
   return { date: dKey, billCount: rBillCount, totalRods: rTotalRods, totalFishKg: rTotalFishKg, cash: rCash, transfer: rTransfer, other: rOther, totalSales: rTotalSales, totalCost: rTotalCost, grossProfit: rGrossProfit, totalExpenses: rExpenses, netProfit: rNetProfit };
 }
 
@@ -1081,8 +1098,8 @@ function doPost(e) {
         const expHasTime = expSheet.getLastRow() === 0 || sheetHasTimeCol_(expSheet);
         const expOff = expHasTime ? 1 : 0;
         const expHeaders = expHasTime
-          ? ['รหัสรายจ่าย', 'วันที่จ่าย', 'เวลา', 'หมวดหมู่', 'รายการ/ร้านค้า', 'จำนวนเงิน', 'ช่องทางจ่าย', 'หมายเหตุ', 'ลิงก์ภาพบิล', 'ตัวอย่างภาพบิล']
-          : ['รหัสรายจ่าย', 'วันที่จ่าย', 'หมวดหมู่', 'รายการ/ร้านค้า', 'จำนวนเงิน', 'ช่องทางจ่าย', 'หมายเหตุ', 'ลิงก์ภาพบิล', 'ตัวอย่างภาพบิล'];
+          ? ['รหัสรายจ่าย', 'วันที่จ่าย', 'เวลา', 'หมวดหมู่', 'รายการ/ร้านค้า', 'จำนวนเงิน', 'ช่องทางจ่าย', 'หมายเหตุ', 'ลิงก์ภาพบิล', 'ตัวอย่างภาพบิล', 'กลุ่มรายจ่าย']
+          : ['รหัสรายจ่าย', 'วันที่จ่าย', 'หมวดหมู่', 'รายการ/ร้านค้า', 'จำนวนเงิน', 'ช่องทางจ่าย', 'หมายเหตุ', 'ลิงก์ภาพบิล', 'ตัวอย่างภาพบิล', 'กลุ่มรายจ่าย'];
         if (expSheet.getLastRow() === 0) expSheet.appendRow(expHeaders);
 
         const expId = String(exp.id || '').trim();
@@ -1106,9 +1123,12 @@ function doPost(e) {
         const nextRow = expSheet.getLastRow() + 1;
         const imgColLetter = expHasTime ? 'I' : 'H';
         const imageFormula = thumbUrl ? ('=IMAGE(' + imgColLetter + nextRow + ')') : '';
+        const rawExpGroup = String(exp.expenseGroup || 'รายจ่ายประจำวัน').trim();
+        const allowedExpGroups = ['รายจ่ายประจำวัน', 'ลงทุน/ต่อเติมร้าน', 'ซื้อของมาขายเพิ่ม'];
+        const expGroupVal = allowedExpGroups.indexOf(rawExpGroup) >= 0 ? rawExpGroup : 'รายจ่ายประจำวัน';
         const expRow = expHasTime
-          ? [safeCell_(expId), String(exp.date || ''), safeCell_(String(exp.time || '')), safeCell_(exp.category || ''), safeCell_(exp.title || ''), exp.amount || 0, safeCell_(exp.paymentMethodLabel || ''), safeCell_(exp.note || ''), thumbUrl, imageFormula]
-          : [safeCell_(expId), String(exp.date || ''), safeCell_(exp.category || ''), safeCell_(exp.title || ''), exp.amount || 0, safeCell_(exp.paymentMethodLabel || ''), safeCell_(exp.note || ''), thumbUrl, imageFormula];
+          ? [safeCell_(expId), String(exp.date || ''), safeCell_(String(exp.time || '')), safeCell_(exp.category || ''), safeCell_(exp.title || ''), exp.amount || 0, safeCell_(exp.paymentMethodLabel || ''), safeCell_(exp.note || ''), thumbUrl, imageFormula, safeCell_(expGroupVal)]
+          : [safeCell_(expId), String(exp.date || ''), safeCell_(exp.category || ''), safeCell_(exp.title || ''), exp.amount || 0, safeCell_(exp.paymentMethodLabel || ''), safeCell_(exp.note || ''), thumbUrl, imageFormula, safeCell_(expGroupVal)];
         expSheet.appendRow(expRow);
         safeSetNumberFormat_(expSheet.getRange(nextRow, 2), '@');
         if (expHasTime) safeSetNumberFormat_(expSheet.getRange(nextRow, 3), '@');

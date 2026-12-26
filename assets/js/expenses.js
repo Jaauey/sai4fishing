@@ -1,10 +1,35 @@
 // รายจ่าย & เติมสต๊อก
+const EXPENSE_GROUPS = ['รายจ่ายประจำวัน', 'ลงทุน/ต่อเติมร้าน', 'ซื้อของมาขายเพิ่ม'];
+
+function suggestExpenseGroupByCategory(category) {
+  const c = String(category || '').trim();
+  if (/ซื้อเหยื่อ|ซื้อเครื่องดื่ม|ซื้ออุปกรณ์ตกปลา|เติมสต๊อก/.test(c)) return 'ซื้อของมาขายเพิ่ม';
+  if (/ต่อเติม|ติดตั้งถาวร|อุปกรณ์ใช้ระยะยาว/.test(c)) return 'ลงทุน/ต่อเติมร้าน';
+  return 'รายจ่ายประจำวัน';
+}
+
+function getExpenseGroupBadgeClass(group) {
+  const g = String(group || 'รายจ่ายประจำวัน').trim();
+  if (g === 'ลงทุน/ต่อเติมร้าน') return 'bg-indigo-100 text-indigo-800 border-indigo-200';
+  if (g === 'ซื้อของมาขายเพิ่ม') return 'bg-amber-100 text-amber-800 border-amber-200';
+  return 'bg-rose-50 text-rose-700 border-rose-200';
+}
+
+function onExpenseCategoryChange() {
+  const catSel = document.getElementById('exp-category');
+  const groupSel = document.getElementById('exp-group');
+  if (catSel && groupSel) {
+    groupSel.value = suggestExpenseGroupByCategory(catSel.value);
+  }
+}
+
 function openExpenseModal() {
   renderExpenseCategoryOptions();
   document.getElementById('exp-date').value = getTodayDateStr();
   document.getElementById('exp-title').value = '';
   document.getElementById('exp-amount').value = '';
   document.getElementById('exp-note').value = '';
+  onExpenseCategoryChange();
   removeExpenseImageDraft();
   openModal('modal-expense');
 }
@@ -55,6 +80,7 @@ async function saveExpense() {
       id: 'exp-' + Date.now(),
       date: document.getElementById('exp-date').value || getTodayDateStr(),
       category: document.getElementById('exp-category').value,
+      expenseGroup: document.getElementById('exp-group')?.value || suggestExpenseGroupByCategory(document.getElementById('exp-category').value),
       title,
       amount,
       paymentMethod: document.getElementById('exp-payment-method').value,
@@ -90,6 +116,7 @@ async function syncExpenseToSheet(expId) {
           date: exp.date,
           time: exp.createdAt ? formatTimeTH(exp.createdAt) : formatTimeTH(new Date().toISOString()),
           category: exp.category,
+          expenseGroup: exp.expenseGroup || suggestExpenseGroupByCategory(exp.category),
           title: exp.title,
           amount: exp.amount,
           paymentMethodLabel: paymentMethodLabel(exp.paymentMethod),
@@ -216,7 +243,10 @@ function renderExpenses() {
         ${(e.imageUrl || e.imageDataUrl) ? `<img src="${escapeHtml(normalizeDriveImageUrl(e.imageUrl || e.imageDataUrl))}" alt="บิล" class="w-16 h-16 rounded-xl object-cover shrink-0 border" />` : ''}
         <div class="flex-1 min-w-0">
           <div class="flex items-center justify-between gap-2">
-            <span class="text-[11px] font-bold text-rose-600">${escapeHtml(e.category)} • ${e.date}</span>
+            <div class="flex items-center gap-1.5 flex-wrap min-w-0">
+              <span class="px-1.5 py-0.5 rounded-md border text-[10px] font-extrabold ${getExpenseGroupBadgeClass(e.expenseGroup)}">${escapeHtml(e.expenseGroup || 'รายจ่ายประจำวัน')}</span>
+              <span class="text-[11px] font-bold text-slate-500">${escapeHtml(e.category)} • ${e.date}</span>
+            </div>
             <span class="text-sm font-extrabold text-slate-900 tabular-nums">${formatCurrency(e.amount)}</span>
           </div>
           <p class="text-sm font-bold text-slate-900 truncate">${escapeHtml(e.title)}</p>
@@ -278,7 +308,7 @@ function clearSyncedExpenses() {
 }
 
 function downloadExpensesCsv() {
-  const header = 'รหัส,วันที่,หมวดหมู่,รายการ,จำนวนเงิน,ช่องทาง,สถานะซิงก์,ลิงก์รูป';
-  const body = getFilteredExpenses().map((e) => [e.id, e.date, e.category, e.title, e.amount, paymentMethodLabel(e.paymentMethod), e.synced ? 'synced' : 'pending', e.driveUrl || ''].map(csvCell).join(',')).join('\n');
+  const header = 'รหัส,วันที่,กลุ่มรายจ่าย,หมวดหมู่,รายการ,จำนวนเงิน,ช่องทาง,สถานะซิงก์,ลิงก์รูป';
+  const body = getFilteredExpenses().map((e) => [e.id, e.date, e.expenseGroup || 'รายจ่ายประจำวัน', e.category, e.title, e.amount, paymentMethodLabel(e.paymentMethod), e.synced ? 'synced' : 'pending', e.driveUrl || ''].map(csvCell).join(',')).join('\n');
   triggerDownload('\uFEFF' + header + '\n' + body, `expenses_${getTodayDateStr()}.csv`);
 }

@@ -85,6 +85,7 @@ function getClosePondPayload(dateStr) {
         eventName: String(l.eventName || ''),
         linkedBillNo: String(l.linkedBillNo || ''),
         type: typeLabel,
+        distributionType: String(l.distributionType || 'แจกลูกค้า'),
         itemsText,
         itemName: itemsText,
         qty: Math.max(0, Number(l.qty) || 1),

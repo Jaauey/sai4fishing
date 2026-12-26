@@ -723,14 +723,27 @@
         </div>
         <div>
           <label class="block text-xs font-bold text-slate-700 mb-1">หมวดหมู่</label>
-          <select id="exp-category" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs">
-            <option value="เติมสต๊อกเหยื่อ/อาหาร">เติมสต๊อกเหยื่อ/อาหาร</option>
-            <option value="เครื่องดื่ม/ของชำ">เครื่องดื่ม/ของชำ</option>
-            <option value="ปล่อยปลา/พันธุ์ปลา">ปล่อยปลา/พันธุ์ปลา</option>
-            <option value="ค่าน้ำ/ค่าไฟ/ซ่อมบำรุง">ค่าน้ำ/ค่าไฟ/ซ่อมบำรุง</option>
+          <select id="exp-category" onchange="onExpenseCategoryChange()" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs">
+            <option value="ซื้อเหยื่อ/อาหารปลามาขาย">ซื้อเหยื่อ/อาหารปลามาขาย</option>
+            <option value="ซื้อเครื่องดื่ม/ของชำมาขาย">ซื้อเครื่องดื่ม/ของชำมาขาย</option>
+            <option value="ซื้ออุปกรณ์ตกปลามาขาย">ซื้ออุปกรณ์ตกปลามาขาย</option>
+            <option value="ต่อเติม/ติดตั้งถาวร">ต่อเติม/ติดตั้งถาวร</option>
+            <option value="ซื้ออุปกรณ์ใช้ระยะยาว">ซื้ออุปกรณ์ใช้ระยะยาว</option>
+            <option value="ค่าน้ำ/ค่าไฟ/ซ่อมเล็ก">ค่าน้ำ/ค่าไฟ/ซ่อมเล็ก</option>
+            <option value="ค่าน้ำมันรถ">ค่าน้ำมันรถ</option>
+            <option value="ค่าแรง/จ้างรายวัน">ค่าแรง/จ้างรายวัน</option>
+            <option value="ถุง/น้ำแข็ง/ของใช้สิ้นเปลือง">ถุง/น้ำแข็ง/ของใช้สิ้นเปลือง</option>
             <option value="อื่นๆ">อื่นๆ</option>
           </select>
         </div>
+      </div>
+      <div>
+        <label class="block text-xs font-bold text-slate-700 mb-1">กลุ่มรายจ่าย (แยกคำนวณกำไรจริง)</label>
+        <select id="exp-group" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800">
+          <option value="รายจ่ายประจำวัน">รายจ่ายประจำวัน (หักจากกำไรจริงประจำวัน)</option>
+          <option value="ลงทุน/ต่อเติมร้าน">ลงทุน/ต่อเติมร้าน (ไม่หักกำไรรายวัน)</option>
+          <option value="ซื้อของมาขายเพิ่ม">ซื้อของมาขายเพิ่ม (ไม่หักซ้ำกับต้นทุนขาย)</option>
+        </select>
       </div>
       <div>
         <label class="block text-xs font-bold text-slate-700 mb-1">รายการ / ร้านค้า</label>
@@ -1223,11 +1236,18 @@
             <option value="">— ไม่ผูกบิล —</option>
           </select>
         </div>
-        <div class="sm:col-span-6">
+        <div class="sm:col-span-4">
+          <label for="ab-distribution-type" class="block text-xs font-bold text-slate-700 mb-1">แจกให้ใคร</label>
+          <select id="ab-distribution-type" class="w-full min-h-[42px] px-3 rounded-xl border border-fuchsia-300 bg-white text-sm font-bold text-slate-800">
+            <option value="แจกลูกค้า">แจกลูกค้า (ของรางวัล/กิจกรรม)</option>
+            <option value="คนในร้านเบิกใช้">คนในร้านเบิกใช้ (ครอบครัว/ทีมงาน)</option>
+          </select>
+        </div>
+        <div class="sm:col-span-4">
           <label for="ab-recipient" class="block text-xs font-bold text-slate-700 mb-1">ชื่อผู้รับ / ซุ้ม (ไม่บังคับ)</label>
           <input id="ab-recipient" type="text" placeholder="เช่น คุณเอ • ซุ้ม 3" class="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-sm" />
         </div>
-        <div class="sm:col-span-6">
+        <div class="sm:col-span-4">
           <label for="ab-note" class="block text-xs font-bold text-slate-700 mb-1">หมายเหตุ (ไม่บังคับ)</label>
           <input id="ab-note" type="text" placeholder="รายละเอียดเพิ่มเติม..." class="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-sm" />
         </div>
@@ -1366,15 +1386,15 @@
     </div>
   </div>
 
-<script src="assets/js/core.js?v=20261225-8"></script>
-<script src="assets/js/bills.js?v=20261225-8"></script>
-<script src="assets/js/payments.js?v=20261225-8"></script>
-<script src="assets/js/history.js?v=20261225-8"></script>
-<script src="assets/js/close-pond.js?v=20261225-8"></script>
-<script src="assets/js/expenses.js?v=20261225-8"></script>
-<script src="assets/js/catalog.js?v=20261225-8"></script>
-<script src="assets/js/stock-auth.js?v=20261225-8"></script>
-<script src="assets/js/activities.js?v=20261225-8"></script>
+<script src="assets/js/core.js?v=20261226-1"></script>
+<script src="assets/js/bills.js?v=20261226-1"></script>
+<script src="assets/js/payments.js?v=20261226-1"></script>
+<script src="assets/js/history.js?v=20261226-1"></script>
+<script src="assets/js/close-pond.js?v=20261226-1"></script>
+<script src="assets/js/expenses.js?v=20261226-1"></script>
+<script src="assets/js/catalog.js?v=20261226-1"></script>
+<script src="assets/js/stock-auth.js?v=20261226-1"></script>
+<script src="assets/js/activities.js?v=20261226-1"></script>
   <!-- Modal: ชำระเงินบางรายการ (เลือกเป็นรายการ) -->
   <div id="modal-partial-pay" class="fixed inset-0 z-[56] hidden modal-backdrop flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
