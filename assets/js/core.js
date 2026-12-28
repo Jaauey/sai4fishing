@@ -565,7 +565,7 @@ function updateKpiSyncLabel(text, tone = 'muted') {
   );
 }
 
-const REQUIRED_API_VERSION = '2026-12-28.1';
+const REQUIRED_API_VERSION = '2026-12-28.2';
 let hasWarnedApiVersionMismatch = false;
 
 async function loadTodayKpiFromSheet(manual = false) {

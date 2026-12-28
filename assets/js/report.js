@@ -102,6 +102,7 @@ function computeCostProfitReport(params) {
   const {
     bills = [],
     stockRows = [],
+    rodFishRows = [],
     liveBills = [],
     products = [],
     rodTypes = [],
@@ -142,24 +143,53 @@ function computeCostProfitReport(params) {
   });
 
   let rodTotal = 0;
+  let paidRodCount = 0;
+  let freeQuotaRodCount = 0;
   let fishTotal = 0;
   let fishWeightKg = 0;
   let fishCost = 0;
   let billCount = 0;
 
+  // ใช้ชีท รายละเอียดคันเบ็ดและปลา เป็นแหล่งข้อมูลหลัก (ตัวเลขจริง ณ วันขาย ไม่ต้องแกะข้อความ)
+  const filteredRodFishRows = (rodFishRows || []).filter((r) => inRange(r.date));
+  const rodFishDatesInSheet = new Set();
+  filteredRodFishRows.forEach((r) => {
+    const dk = reportNormalizeDate_(r.date);
+    if (dk) rodFishDatesInSheet.add(dk);
+    const itype = String(r.itemType || '').trim();
+    const qty = Number(r.qty) || 0;
+    const sales = r.salesValue != null && r.salesValue !== '' ? Number(r.salesValue) : qty * (Number(r.unitPrice) || 0);
+    const cost = r.costValue != null && r.costValue !== '' ? Number(r.costValue) : qty * (Number(r.unitCost) || 0);
+    if (itype === 'คันเบ็ด') {
+      paidRodCount += qty;
+      rodTotal += sales;
+    } else if (itype === 'สิทธิ์ปลาฟรี') {
+      freeQuotaRodCount += qty;
+    } else if (itype === 'ปลาชั่งออก') {
+      fishWeightKg += qty;
+      fishTotal += sales;
+      fishCost += cost;
+    }
+  });
+
   const consumeLiveBillRodsAndFish = (b) => {
     if (!b || b.status === 'cancelled' || b.status === 'voided' || b.isVoided) return;
     const dk = reportNormalizeDate_(b.date || (b.paidAt || b.createdAt || '').slice(0, 10));
     if (dk && !inRange(dk)) return;
-    // คำนวณยอดคันเบ็ดจาก array หรือ helper
     let rTot = 0;
     if (Array.isArray(b.rods) && b.rods.length > 0) {
-      rTot = b.rods.reduce((s, r) => s + (Number(r.price) || 0) * (Number(r.qty) || 0), 0);
+      b.rods.forEach((r) => {
+        const rq = Math.max(0, Number(r.qty) || 0);
+        const rp = Math.max(0, Number(r.price) || 0);
+        if (rp > 0) paidRodCount += rq;
+        rTot += rq * rp;
+      });
     } else if (b.rodTotal != null) {
       rTot = Number(b.rodTotal) || 0;
     } else {
       rTot = reportParseRodTotalFromText_(b.rodsText, rodTypes);
     }
+    freeQuotaRodCount += Math.max(0, Number(b.fishOnlyRodCount) || 0);
     const fKg = Math.max(0, Number(b.fishWeightKg) || 0);
     const fTot = Math.max(0, Number(b.fishTotal) || 0);
     const fCostRate = (b.fishCostPerKg !== '' && b.fishCostPerKg != null && Number.isFinite(Number(b.fishCostPerKg)))
@@ -175,6 +205,10 @@ function computeCostProfitReport(params) {
 
   filteredSheetBills.forEach((b) => {
     if (String(b.type || '').includes('ยกเลิก')) return;
+    billCount += 1;
+    const dk = reportNormalizeDate_(b.date);
+    // ถ้าวันนั้นมีอยู่ในชีท รายละเอียดคันเบ็ดและปลา แล้ว ไม่ต้องแกะข้อความซ้ำ
+    if (dk && rodFishDatesInSheet.has(dk)) return;
     const rTot = b.rodTotal != null && Number.isFinite(Number(b.rodTotal))
       ? Number(b.rodTotal)
       : reportParseRodTotalFromText_(b.rodsText, rodTypes);
@@ -188,13 +222,12 @@ function computeCostProfitReport(params) {
     fishTotal += fTot;
     fishWeightKg += fKg;
     fishCost += fKg * fCostRate;
-    billCount += 1;
   });
 
-  // เติมบิลสดวันนี้ถ้าวันนั้นยังไม่ได้ซิงก์ขึ้นชีท รายละเอียดบิล
+  // เติมบิลสดวันนี้ถ้าวันนั้นยังไม่ได้ซิงก์ขึ้นชีท
   (liveBills || []).forEach((b) => {
     const dk = reportNormalizeDate_(b.date || (b.paidAt || b.createdAt || '').slice(0, 10));
-    if (dk && billDatesInSheet.has(dk)) return;
+    if (dk && (billDatesInSheet.has(dk) || rodFishDatesInSheet.has(dk))) return;
     consumeLiveBillRodsAndFish(b);
   });
 
@@ -310,6 +343,8 @@ function computeCostProfitReport(params) {
     billCount,
     rodAndFish: {
       rodTotal,
+      paidRodCount: reportRound2_(paidRodCount),
+      freeQuotaRodCount: reportRound2_(freeQuotaRodCount),
       fishTotal,
       fishWeightKg,
       revenue: rodFishRevenue,
@@ -493,6 +528,7 @@ function renderCostProfitReportView_() {
   const result = computeCostProfitReport({
     bills: sd.bills || [],
     stockRows: sd.stockRows || [],
+    rodFishRows: sd.rodFishRows || [],
     liveBills,
     products: appState.products || [],
     rodTypes: appState.rodTypes || [],
@@ -578,7 +614,7 @@ function renderCostProfitReportView_() {
         </div>
         <div class="space-y-1.5 text-xs">
           <div class="flex items-center justify-between">
-            <span class="text-slate-500">ค่าคันเบ็ด</span>
+            <span class="text-slate-500">ค่าคันเบ็ด (${rf.paidRodCount} คัน${rf.freeQuotaRodCount > 0 ? ` / ฟรี ${rf.freeQuotaRodCount}` : ''})</span>
             <span class="font-bold text-slate-700 tabular-nums">${fmtReportBaht_(rf.rodTotal)}</span>
           </div>
           <div class="flex items-center justify-between">

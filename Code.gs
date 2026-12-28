@@ -1,4 +1,4 @@
-const API_VERSION = '2026-12-28.1';
+const API_VERSION = '2026-12-28.2';
 
 function doGet() {
   return HtmlService.createHtmlOutputFromFile('index')
@@ -195,6 +195,44 @@ function appendDailyActivitySnapshot_(ss, dateVal, activityItems) {
     const hasImg = Boolean(rows[i][15]);
     actSheet.setRowHeight(r, hasImg ? 90 : 30);
     actSheet.getRange(r, 1, 1, colCount).setBackground(i % 2 === 1 ? '#f8fafc' : '#ffffff');
+  }
+  return true;
+}
+
+function appendDailyRodFishSnapshot_(ss, dateVal, rodFishItems) {
+  const dKey = normalizeDateKey_(dateVal || '');
+  const items = Array.isArray(rodFishItems) ? rodFishItems : [];
+  if (!dKey || items.length === 0) return false;
+  const sheet = ss.getSheetByName('รายละเอียดคันเบ็ดและปลา') || ss.insertSheet('รายละเอียดคันเบ็ดและปลา');
+  const headers = ['วันที่', 'ประเภทรายการ', 'ชื่อรายการ', 'จำนวน/น้ำหนัก', 'หน่วย', 'ราคาขาย/หน่วย', 'ต้นทุน/หน่วย', 'มูลค่ายอดขาย', 'มูลค่าต้นทุน', 'มูลค่ากำไร'];
+  if (sheet.getLastRow() === 0 || String(sheet.getRange(1, 1).getValue() || '').trim() !== 'วันที่') {
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+    sheet.setFrozenRows(1);
+  }
+  // ลบแถวของวันเดียวกันก่อนบันทึกใหม่ (idempotent)
+  if (sheet.getLastRow() > 1) {
+    const existingDates = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
+    for (let r = existingDates.length - 1; r >= 0; r--) {
+      if (normalizeDateKey_(existingDates[r][0]) === dKey) {
+        sheet.deleteRow(r + 2);
+      }
+    }
+  }
+  const rows = items.map(function(it) {
+    const qty = Number(it.qty) || 0;
+    const uPrice = Number(it.unitPrice) || 0;
+    const uCost = Number(it.unitCost) || 0;
+    const sales = it.salesValue != null ? Number(it.salesValue) : Math.round(qty * uPrice * 100) / 100;
+    const cost = it.costValue != null ? Number(it.costValue) : Math.round(qty * uCost * 100) / 100;
+    const profit = Math.round((sales - cost) * 100) / 100;
+    return [dKey, String(it.itemType || 'คันเบ็ด'), String(it.name || ''), qty, String(it.unit || 'คัน'), uPrice, uCost, sales, cost, profit];
+  });
+  if (rows.length > 0) {
+    const startRow = sheet.getLastRow() + 1;
+    sheet.getRange(startRow, 1, rows.length, headers.length).setValues(rows);
+    safeSetNumberFormat_(sheet.getRange(startRow, 1, rows.length, 1), '@');
+    safeSetNumberFormat_(sheet.getRange(startRow, 4, rows.length, 1), '#,##0.00');
+    safeSetNumberFormat_(sheet.getRange(startRow, 6, rows.length, 5), '#,##0.00');
   }
   return true;
 }
@@ -797,6 +835,29 @@ function doPost(e) {
       const netCash = round2_(totalSales - totalExpenses);
       const netProfit = round2_(totalSales - totalCost - totalExpenses);
       const realProfit = round2_(totalSales - totalCost - dailyExpenses);
+      const rodFishRows = [];
+      if (rodFishSheet && rodFishSheet.getLastRow() > 1) {
+        const rfCols = Math.min(10, rodFishSheet.getLastColumn());
+        const rfRows = rodFishSheet.getRange(2, 1, rodFishSheet.getLastRow() - 1, rfCols).getValues();
+        for (let m = 0; m < rfRows.length; m++) {
+          const rf = rfRows[m];
+          const dk = normalizeDateKey_(rf[0]);
+          if (!inRange_(dk)) continue;
+          rodFishRows.push({
+            date: dk,
+            itemType: String(rf[1] || '').trim(),
+            name: String(rf[2] || '').trim(),
+            qty: Number(rf[3]) || 0,
+            unit: String(rf[4] || '').trim(),
+            unitPrice: Number(rf[5]) || 0,
+            unitCost: Number(rf[6]) || 0,
+            salesValue: Number(rf[7]) || 0,
+            costValue: Number(rf[8]) || 0,
+            profitValue: Number(rf[9]) || 0
+          });
+        }
+      }
+
       return ContentService.createTextOutput(JSON.stringify({
         ok: true,
         apiVersion: API_VERSION,
@@ -1066,6 +1127,7 @@ function doPost(e) {
       const targetDate = normalizeDateKey_(data.date || '');
       const billsSheet = ss.getSheetByName('รายละเอียดบิล');
       const slipSheet = ss.getSheetByName('ประวัติชำระและสลิป');
+      const rodFishSheet = ss.getSheetByName('รายละเอียดคันเบ็ดและปลา');
       const summarySheet = ss.getSheetByName('สรุปยอดขายรายวัน');
       const slipsByBillId = {};
       if (slipSheet && slipSheet.getLastRow() > 1) {
@@ -1267,6 +1329,7 @@ function doPost(e) {
         availableDates: Object.keys(availableDatesSet).sort(),
         bills: bills,
         stockRows: stockRows,
+        rodFishRows: rodFishRows,
         summaryTotals: {
           promoCost: Math.round(promoCost * 100) / 100,
           internalCost: Math.round(internalCost * 100) / 100
@@ -1594,6 +1657,7 @@ function doPost(e) {
       // Single Source of Truth: คำนวณยอดสรุปรายวันใหม่ทั้งหมดจากชีท รายละเอียดบิล + บันทึกรายจ่าย เสมอ
       recalcDailySummary_(ss, dateVal);
       const stockSaved = appendDailyStockSnapshot_(ss, dateVal, data.stockSnapshot);
+      const rodFishSaved = appendDailyRodFishSnapshot_(ss, dateVal, data.rodFishSnapshot);
       const activitySaved = appendDailyActivitySnapshot_(ss, dateVal, data.activityDetails);
       let backupSaved = false;
       try {

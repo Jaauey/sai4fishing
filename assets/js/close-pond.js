@@ -103,7 +103,48 @@ function getClosePondPayload(dateStr) {
         expenseId: String(l.expenseId || '')
       };
     });
+  const rodFishAgg = {};
+  let dayFishKg = 0;
+  let dayFishSales = 0;
+  let dayFishCost = 0;
+  let dayFreeRods = 0;
+  (bills || []).forEach((b) => {
+    if (!b || b.status === 'cancelled' || b.status === 'voided' || b.isVoided) return;
+    (b.rods || []).forEach((r) => {
+      const rName = String(r.name || 'คันเบ็ด').trim();
+      const rQty = Math.max(0, Number(r.qty) || 0);
+      const rPrice = Math.max(0, Number(r.price) || 0);
+      if (rQty <= 0) return;
+      const key = `${rName}::${rPrice}`;
+      if (!rodFishAgg[key]) rodFishAgg[key] = { itemType: 'คันเบ็ด', name: rName, qty: 0, unit: 'คัน', unitPrice: rPrice, unitCost: 0, salesValue: 0, costValue: 0 };
+      rodFishAgg[key].qty = round2(rodFishAgg[key].qty + rQty);
+      rodFishAgg[key].salesValue = round2(rodFishAgg[key].qty * rPrice);
+    });
+    const freeCnt = Math.max(0, Number(b.fishOnlyRodCount) || 0);
+    if (freeCnt > 0) dayFreeRods += freeCnt;
+    const fKg = Math.max(0, Number(b.fishWeightKg) || 0);
+    const fTot = Math.max(0, Number(b.fishTotal) || 0);
+    const fCostRate = (b.fishCostPerKg !== '' && b.fishCostPerKg != null && Number.isFinite(Number(b.fishCostPerKg)))
+      ? Math.max(0, Number(b.fishCostPerKg))
+      : Math.max(0, Number(appState?.settings?.fishCostPerKg) || 0);
+    if (fKg > 0 || fTot > 0) {
+      dayFishKg = round2(dayFishKg + fKg);
+      dayFishSales = round2(dayFishSales + fTot);
+      dayFishCost = round2(dayFishCost + (fKg * fCostRate));
+    }
+  });
+  const rodFishSnapshot = Object.values(rodFishAgg);
+  if (dayFreeRods > 0) {
+    rodFishSnapshot.push({ itemType: 'สิทธิ์ปลาฟรี', name: 'สิทธิ์ปลาฟรี (ไม่คิดค่าคันเบ็ด)', qty: dayFreeRods, unit: 'คัน', unitPrice: 0, unitCost: 0, salesValue: 0, costValue: 0 });
+  }
+  if (dayFishKg > 0 || dayFishSales > 0) {
+    const avgSell = dayFishKg > 0 ? round2(dayFishSales / dayFishKg) : 0;
+    const avgCost = dayFishKg > 0 ? round2(dayFishCost / dayFishKg) : Math.max(0, Number(appState?.settings?.fishCostPerKg) || 0);
+    rodFishSnapshot.push({ itemType: 'ปลาชั่งออก', name: 'ปลาชั่งออกรวม', qty: dayFishKg, unit: 'กก.', unitPrice: avgSell, unitCost: avgCost, salesValue: dayFishSales, costValue: dayFishCost });
+  }
+
   return {
+    rodFishSnapshot,
     stockSnapshot: (appState.products || []).map((p) => {
       const opening = Math.max(0, Number(p.openingStock) || 0);
       const purchased = Math.max(0, Number(p.purchasedStock) || 0);
