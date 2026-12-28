@@ -427,15 +427,18 @@ async function loadCostProfitReport(manual = false) {
   renderCostProfitReportView_();
 
   try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({
-        action: 'cost_profit_report',
-        startDate,
-        endDate
-      })
-    });
+    const payload = {
+      action: 'cost_profit_report',
+      startDate,
+      endDate
+    };
+    const res = (typeof apiPost === 'function')
+      ? await apiPost(url, payload)
+      : await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
     const text = await res.text();
     let json = null;
     try { json = JSON.parse(text); } catch (_) { json = null; }

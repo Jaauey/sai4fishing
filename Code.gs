@@ -590,7 +590,7 @@ function doPost(e) {
   try {
     const data = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     const action = data.action || 'close_pond';
-    if (action !== 'ping' && action !== 'close_pond' && action !== 'save_state' && action !== 'load_state' && action !== 'upload_image' && action !== 'daily_kpi' && action !== 'sync_stock' && action !== 'load_stock' && action !== 'load_history' && action !== 'expense' && action !== 'delete_bill') {
+    if (action !== 'ping' && action !== 'close_pond' && action !== 'save_state' && action !== 'load_state' && action !== 'upload_image' && action !== 'daily_kpi' && action !== 'sync_stock' && action !== 'load_stock' && action !== 'load_history' && action !== 'expense' && action !== 'delete_bill' && action !== 'cost_profit_report') {
       return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'ไม่รองรับคำสั่ง: ' + action })).setMimeType(ContentService.MimeType.JSON);
     }
     const expectedToken = String(PropertiesService.getScriptProperties().getProperty('API_TOKEN') || '').trim();
