@@ -725,9 +725,13 @@ function renderCostProfitReportView_() {
       <!-- งบประมาณลงปลาเพิ่มรอบถัดไป (แยกเฉพาะจากยอดคันเบ็ดและปลาชั่งออก) -->
       <div class="rounded-2xl border-2 border-sky-300 bg-sky-50/70 p-4 shadow-sm space-y-2.5">
         <div>
-          <p class="text-xs font-bold text-sky-700">🎣 งบลงปลาเพิ่มรอบถัดไป</p>
+          <p class="text-xs font-bold text-sky-700">🎣 คงเหลืองบลงปลาเพิ่มรอบถัดไป</p>
           <p class="text-[11px] text-slate-600">เฉพาะยอดคันเบ็ดและปลาชั่งออก</p>
-          <p class="text-2xl font-extrabold text-sky-900 tabular-nums mt-1">${fmtReportBaht_(fsb.totalBudget)}</p>
+          <p class="text-2xl font-extrabold ${fsb.totalBudget - rs.fish >= 0 ? 'text-sky-900' : 'text-rose-600'} tabular-nums mt-1">${fmtReportBaht_(fsb.totalBudget - rs.fish)}</p>
+        </div>
+        <div class="flex items-center justify-between text-[11px] bg-white/80 rounded-xl px-2.5 py-1.5 border border-sky-100 tabular-nums">
+          <span class="text-slate-600">งบกันไว้: <strong class="text-sky-800">${fmtReportBaht_(fsb.totalBudget)}</strong></span>
+          <span class="text-slate-600">ลงปลาจริง: <strong class="text-rose-700">${fmtReportBaht_(rs.fish)}</strong></span>
         </div>
         <div class="grid grid-cols-2 gap-1.5 text-[11px]">
           <div class="bg-white/90 rounded-xl border border-sky-100 px-2.5 py-1.5">
@@ -739,18 +743,18 @@ function renderCostProfitReportView_() {
             <p class="font-extrabold ${fsb.rodFishProfit >= 0 ? 'text-sky-700' : 'text-rose-600'} tabular-nums">${fmtReportBaht_(fsb.rodFishProfit)}</p>
           </div>
         </div>
-        <div class="flex items-center justify-between text-[11px] bg-white/80 rounded-xl px-2.5 py-1.5 border border-sky-100 tabular-nums">
-          <span class="text-slate-600">ลงปลาจริง: <strong class="text-rose-700">${fmtReportBaht_(rs.fish)}</strong></span>
-          <span class="${fsb.totalBudget - rs.fish >= 0 ? 'text-sky-800' : 'text-rose-600'} font-extrabold">เหลือ ${fmtReportBaht_(fsb.totalBudget - rs.fish)}</span>
-        </div>
       </div>
 
       <!-- งบซื้อเครื่องดื่มเติมสต๊อก -->
       <div class="rounded-2xl border-2 border-emerald-200 bg-emerald-50/50 p-4 shadow-sm space-y-2.5">
         <div>
-          <p class="text-xs font-bold text-emerald-700">🥤 งบเติมสต๊อกเครื่องดื่ม</p>
-          <p class="text-[11px] text-slate-600">ทุนที่ต้องกันไว้ซื้อคืน</p>
-          <p class="text-2xl font-extrabold text-emerald-900 tabular-nums mt-1">${fmtReportBaht_(result.drinks.cost)}</p>
+          <p class="text-xs font-bold text-emerald-700">🥤 คงเหลืองบเติมสต๊อกเครื่องดื่ม</p>
+          <p class="text-[11px] text-slate-600">ทุนกันไว้ − เติมสต๊อกจริง</p>
+          <p class="text-2xl font-extrabold ${result.drinks.cost - rs.drinks >= 0 ? 'text-emerald-900' : 'text-rose-600'} tabular-nums mt-1">${fmtReportBaht_(result.drinks.cost - rs.drinks)}</p>
+        </div>
+        <div class="flex items-center justify-between text-[11px] bg-white/80 rounded-xl px-2.5 py-1.5 border border-emerald-100 tabular-nums">
+          <span class="text-slate-600">ทุนกันไว้: <strong class="text-emerald-800">${fmtReportBaht_(result.drinks.cost)}</strong></span>
+          <span class="text-slate-600">เติมจริง: <strong class="text-rose-700">${fmtReportBaht_(rs.drinks)}</strong></span>
         </div>
         <div class="grid grid-cols-2 gap-1.5 text-[11px]">
           <div class="bg-white/90 rounded-xl border border-emerald-100 px-2.5 py-1.5">
@@ -762,18 +766,18 @@ function renderCostProfitReportView_() {
             <p class="font-extrabold ${result.drinks.profit >= 0 ? 'text-emerald-700' : 'text-rose-600'} tabular-nums">${fmtReportBaht_(result.drinks.profit)}</p>
           </div>
         </div>
-        <div class="flex items-center justify-between text-[11px] bg-white/80 rounded-xl px-2.5 py-1.5 border border-emerald-100 tabular-nums">
-          <span class="text-slate-600">เติมจริง: <strong class="text-rose-700">${fmtReportBaht_(rs.drinks)}</strong></span>
-          <span class="${result.drinks.cost - rs.drinks >= 0 ? 'text-emerald-800' : 'text-rose-600'} font-extrabold">เหลือ ${fmtReportBaht_(result.drinks.cost - rs.drinks)}</span>
-        </div>
       </div>
 
       <!-- งบซื้อเหยื่อตกปลาเติมสต๊อก -->
       <div class="rounded-2xl border-2 border-amber-200 bg-amber-50/50 p-4 shadow-sm space-y-2.5">
         <div>
-          <p class="text-xs font-bold text-amber-800">🪱 งบเติมสต๊อกเหยื่อตกปลา</p>
-          <p class="text-[11px] text-slate-600">ทุนที่ต้องกันไว้ซื้อคืน</p>
-          <p class="text-2xl font-extrabold text-amber-900 tabular-nums mt-1">${fmtReportBaht_(result.bait.cost)}</p>
+          <p class="text-xs font-bold text-amber-800">🪱 คงเหลืองบเติมสต๊อกเหยื่อตกปลา</p>
+          <p class="text-[11px] text-slate-600">ทุนกันไว้ − เติมสต๊อกจริง</p>
+          <p class="text-2xl font-extrabold ${result.bait.cost - rs.bait >= 0 ? 'text-amber-900' : 'text-rose-600'} tabular-nums mt-1">${fmtReportBaht_(result.bait.cost - rs.bait)}</p>
+        </div>
+        <div class="flex items-center justify-between text-[11px] bg-white/80 rounded-xl px-2.5 py-1.5 border border-amber-100 tabular-nums">
+          <span class="text-slate-600">ทุนกันไว้: <strong class="text-amber-800">${fmtReportBaht_(result.bait.cost)}</strong></span>
+          <span class="text-slate-600">เติมจริง: <strong class="text-rose-700">${fmtReportBaht_(rs.bait)}</strong></span>
         </div>
         <div class="grid grid-cols-2 gap-1.5 text-[11px]">
           <div class="bg-white/90 rounded-xl border border-amber-100 px-2.5 py-1.5">
@@ -785,18 +789,18 @@ function renderCostProfitReportView_() {
             <p class="font-extrabold ${result.bait.profit >= 0 ? 'text-emerald-700' : 'text-rose-600'} tabular-nums">${fmtReportBaht_(result.bait.profit)}</p>
           </div>
         </div>
-        <div class="flex items-center justify-between text-[11px] bg-white/80 rounded-xl px-2.5 py-1.5 border border-amber-100 tabular-nums">
-          <span class="text-slate-600">เติมจริง: <strong class="text-rose-700">${fmtReportBaht_(rs.bait)}</strong></span>
-          <span class="${result.bait.cost - rs.bait >= 0 ? 'text-amber-800' : 'text-rose-600'} font-extrabold">เหลือ ${fmtReportBaht_(result.bait.cost - rs.bait)}</span>
-        </div>
       </div>
 
       <!-- งบซื้ออุปกรณ์ตกปลาเติมสต๊อก -->
       <div class="rounded-2xl border-2 border-indigo-200 bg-indigo-50/50 p-4 shadow-sm space-y-2.5">
         <div>
-          <p class="text-xs font-bold text-indigo-700">🧰 งบเติมสต๊อกอุปกรณ์ตกปลา</p>
-          <p class="text-[11px] text-slate-600">ทุนที่ต้องกันไว้ซื้อคืน</p>
-          <p class="text-2xl font-extrabold text-indigo-900 tabular-nums mt-1">${fmtReportBaht_(result.gear.cost)}</p>
+          <p class="text-xs font-bold text-indigo-700">🧰 คงเหลืองบเติมสต๊อกอุปกรณ์ตกปลา</p>
+          <p class="text-[11px] text-slate-600">ทุนกันไว้ − เติมสต๊อกจริง</p>
+          <p class="text-2xl font-extrabold ${result.gear.cost - rs.gear >= 0 ? 'text-indigo-900' : 'text-rose-600'} tabular-nums mt-1">${fmtReportBaht_(result.gear.cost - rs.gear)}</p>
+        </div>
+        <div class="flex items-center justify-between text-[11px] bg-white/80 rounded-xl px-2.5 py-1.5 border border-indigo-100 tabular-nums">
+          <span class="text-slate-600">ทุนกันไว้: <strong class="text-indigo-800">${fmtReportBaht_(result.gear.cost)}</strong></span>
+          <span class="text-slate-600">เติมจริง: <strong class="text-rose-700">${fmtReportBaht_(rs.gear)}</strong></span>
         </div>
         <div class="grid grid-cols-2 gap-1.5 text-[11px]">
           <div class="bg-white/90 rounded-xl border border-indigo-100 px-2.5 py-1.5">
@@ -807,10 +811,6 @@ function renderCostProfitReportView_() {
             <p class="text-slate-500">กำไร</p>
             <p class="font-extrabold ${result.gear.profit >= 0 ? 'text-indigo-700' : 'text-rose-600'} tabular-nums">${fmtReportBaht_(result.gear.profit)}</p>
           </div>
-        </div>
-        <div class="flex items-center justify-between text-[11px] bg-white/80 rounded-xl px-2.5 py-1.5 border border-indigo-100 tabular-nums">
-          <span class="text-slate-600">เติมจริง: <strong class="text-rose-700">${fmtReportBaht_(rs.gear)}</strong></span>
-          <span class="${result.gear.cost - rs.gear >= 0 ? 'text-indigo-800' : 'text-rose-600'} font-extrabold">เหลือ ${fmtReportBaht_(result.gear.cost - rs.gear)}</span>
         </div>
       </div>
     </div>

@@ -3,7 +3,7 @@ const EXPENSE_GROUPS = ['รายจ่ายประจำวัน', 'ลง
 
 function suggestExpenseGroupByCategory(category) {
   const c = String(category || '').trim();
-  if (/ซื้อเหยื่อ|ซื้อเครื่องดื่ม|ซื้ออุปกรณ์ตกปลา|เติมสต๊อก/.test(c)) return 'ซื้อของมาขายเพิ่ม';
+  if (/ซื้อเหยื่อ|ซื้อเครื่องดื่ม|ซื้ออุปกรณ์ตกปลา|เติมสต๊อก|ลงปลา/.test(c)) return 'ซื้อของมาขายเพิ่ม';
   if (/ต่อเติม|ติดตั้งถาวร|อุปกรณ์ใช้ระยะยาว/.test(c)) return 'ลงทุน/ต่อเติมร้าน';
   return 'รายจ่ายประจำวัน';
 }
