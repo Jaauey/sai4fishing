@@ -103,6 +103,7 @@ function computeCostProfitReport(params) {
     bills = [],
     stockRows = [],
     rodFishRows = [],
+    restockExpenses = [],
     liveBills = [],
     products = [],
     rodTypes = [],
@@ -323,6 +324,25 @@ function computeCostProfitReport(params) {
 
   const items = Object.values(itemsMap).sort((a, b) => b.revenue - a.revenue || b.soldQty - a.soldQty);
 
+  // รายจ่ายซื้อของมาขายเพิ่ม / ลงปลาเพิ่มจริง (จากชีท บันทึกรายจ่าย)
+  const restockSpent = { fish: 0, drinks: 0, bait: 0, gear: 0 };
+  (restockExpenses || []).forEach((re) => {
+    const dk = reportNormalizeDate_(re.date);
+    if (dk && !inRange(dk)) return;
+    let rk = re.restockKey || '';
+    if (!rk) {
+      const cat = String(re.category || '').trim();
+      if (cat === 'ลงปลาเพิ่ม' || cat.includes('ลงปลา')) rk = 'fish';
+      else if (cat === 'ซื้อเครื่องดื่มมาขาย' || cat.includes('เครื่องดื่ม')) rk = 'drinks';
+      else if (cat === 'ซื้อเหยื่อตกปลามาขาย' || cat.includes('เหยื่อ')) rk = 'bait';
+      else if (cat === 'ซื้ออุปกรณ์ตกปลามาขาย' || cat.includes('อุปกรณ์ตกปลา')) rk = 'gear';
+    }
+    const amt = Math.max(0, Number(re.amount) || 0);
+    if (rk && restockSpent[rk] !== undefined) {
+      restockSpent[rk] = reportRound2_(restockSpent[rk] + amt);
+    }
+  });
+
   // งบลงปลาเพิ่มรอบถัดไป (แยกเฉพาะจากยอดคันเบ็ดและปลาชั่งออก ตามข้อตกลงข้อ 4)
   const fishStockingBudget = {
     recoveredFishCost: fishCost,
@@ -366,6 +386,7 @@ function computeCostProfitReport(params) {
       cost: totalCostAll,
       profit: totalProfitAll
     },
+    restockSpent,
     separateCosts: {
       promoCost: reportRound2_(promoCost),
       internalCost: reportRound2_(internalCost)
@@ -500,6 +521,59 @@ function renderCostProfitReport() {
   }
 }
 
+function jumpReportToDate(dateStr) {
+  if (!dateStr) return;
+  reportState.preset = 'custom';
+  reportState.startDate = dateStr;
+  reportState.endDate = dateStr;
+  const customWrap = document.getElementById('report-custom-range');
+  if (customWrap) customWrap.classList.remove('hidden');
+  const sEl = document.getElementById('report-start-date');
+  const eEl = document.getElementById('report-end-date');
+  if (sEl) sEl.value = dateStr;
+  if (eEl) eEl.value = dateStr;
+  document.querySelectorAll('.report-preset-btn').forEach((btn) => {
+    const active = btn.dataset.rpreset === 'custom';
+    btn.className = `report-preset-btn min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition ${
+      active ? 'bg-slate-900 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+    }`;
+  });
+  loadCostProfitReport(false);
+}
+
+function buildRestockDatePickerStrip_(restockDatesByCategory, startDate, endDate) {
+  const map = restockDatesByCategory || {};
+  const dates = Object.keys(map).sort().reverse();
+  const colorMeta = {
+    fish:   { dot: 'bg-sky-500',     pill: 'bg-sky-50 border-sky-300 text-sky-800',         label: 'ลงปลาเพิ่ม' },
+    drinks: { dot: 'bg-emerald-500', pill: 'bg-emerald-50 border-emerald-300 text-emerald-800', label: 'ซื้อเครื่องดื่ม' },
+    bait:   { dot: 'bg-amber-500',   pill: 'bg-amber-50 border-amber-300 text-amber-800',     label: 'ซื้อเหยื่อ' },
+    gear:   { dot: 'bg-indigo-500',  pill: 'bg-indigo-50 border-indigo-300 text-indigo-800',  label: 'ซื้ออุปกรณ์ตกปลา' }
+  };
+  const legendHtml = Object.values(colorMeta).map((m) =>
+    `<span class="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600"><span class="w-2.5 h-2.5 rounded-full ${m.dot}"></span>${m.label}</span>`
+  ).join('');
+  if (dates.length === 0) {
+    return `<div class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500"><span>ยังไม่มีวันที่มีรายการเติมสต๊อก</span><div class="flex flex-wrap gap-3">${legendHtml}</div></div>`;
+  }
+  const pillsHtml = dates.map((dk) => {
+    const keys = Array.isArray(map[dk]) ? map[dk] : [];
+    const active = startDate === dk && endDate === dk;
+    const primary = colorMeta[keys[0]] || colorMeta.bait;
+    const dots = keys.map((k) => `<span class="w-2 h-2 rounded-full ${(colorMeta[k] || primary).dot}"></span>`).join('');
+    return `<button type="button" onclick="jumpReportToDate('${dk}')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold cursor-pointer transition ${active ? 'ring-2 ring-slate-900 ' + primary.pill : primary.pill + ' hover:brightness-95'}">${dots}<span>${dk}</span></button>`;
+  }).join('');
+  return `
+    <div class="rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 space-y-2 shadow-sm">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="text-xs font-extrabold text-slate-700">📅 วันที่มีการเติมสต๊อก / ลงปลา (กดเพื่อดูวันนั้น)</span>
+        <div class="flex flex-wrap items-center gap-3">${legendHtml}</div>
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5">${pillsHtml}</div>
+    </div>
+  `;
+}
+
 function renderCostProfitReportView_() {
   const root = document.getElementById('report-content');
   if (!root) return;
@@ -529,6 +603,7 @@ function renderCostProfitReportView_() {
     bills: sd.bills || [],
     stockRows: sd.stockRows || [],
     rodFishRows: sd.rodFishRows || [],
+    restockExpenses: sd.restockExpenses || [],
     liveBills,
     products: appState.products || [],
     rodTypes: appState.rodTypes || [],
@@ -549,7 +624,8 @@ function renderCostProfitReportView_() {
 
   const esc = typeof escapeHtml === 'function' ? escapeHtml : (x) => String(x || '');
 
-  const buildProductCard = (grp, accentBorder, accentText, icon) => `
+  const rs = result.restockSpent || { fish: 0, drinks: 0, bait: 0, gear: 0 };
+  const buildProductCard = (grp, accentBorder, accentText, icon, spentVal = 0) => `
     <div class="bg-white rounded-2xl border ${accentBorder} p-4 shadow-sm flex flex-col justify-between gap-2">
       <div class="flex items-center justify-between gap-2">
         <p class="text-xs sm:text-sm font-extrabold text-slate-800">${icon} ${esc(grp.label)}</p>
@@ -564,6 +640,7 @@ function renderCostProfitReportView_() {
           <span class="text-slate-500">ต้นทุนซื้อเติมสต๊อก</span>
           <span class="font-bold text-amber-700 tabular-nums">${fmtReportBaht_(grp.cost)}</span>
         </div>
+        ${spentVal > 0 ? `<div class="flex items-center justify-between text-[11px] bg-slate-50 rounded-lg px-2 py-1"><span class="text-slate-600">เติมสต๊อกจริง</span><span class="font-extrabold text-rose-700 tabular-nums">${fmtReportBaht_(spentVal)}</span></div>` : ''}
         <div class="pt-1.5 border-t border-slate-100 flex items-center justify-between">
           <span class="font-bold text-slate-700">กำไร</span>
           <span class="text-base font-extrabold ${grp.profit >= 0 ? accentText : 'text-rose-600'} tabular-nums">${fmtReportBaht_(grp.profit)}</span>
@@ -604,6 +681,8 @@ function renderCostProfitReportView_() {
       }
     </div>
 
+    ${buildRestockDatePickerStrip_(sd.restockDatesByCategory, startDate, endDate)}
+
     <!-- 4 การ์ด KPI หลัก -->
     <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
       <!-- 1. คันเบ็ดและปลาชั่งออก -->
@@ -625,6 +704,7 @@ function renderCostProfitReportView_() {
             <span class="text-slate-500">ต้นทุนปลาชั่งออก</span>
             <span class="font-bold text-amber-700 tabular-nums">${fmtReportBaht_(rf.cost)}</span>
           </div>
+          ${rs.fish > 0 ? `<div class="flex items-center justify-between text-[11px] bg-sky-50 rounded-lg px-2 py-1"><span class="text-sky-700">ลงปลาเพิ่มจริง</span><span class="font-extrabold text-rose-700 tabular-nums">${fmtReportBaht_(rs.fish)}</span></div>` : ''}
           <div class="pt-1.5 border-t border-slate-100 flex items-center justify-between">
             <span class="font-bold text-slate-700">กำไร (คัน+ปลา−ทุนปลา)</span>
             <span class="text-base font-extrabold ${rf.profit >= 0 ? 'text-sky-700' : 'text-rose-600'} tabular-nums">${fmtReportBaht_(rf.profit)}</span>
@@ -633,11 +713,11 @@ function renderCostProfitReportView_() {
       </div>
 
       <!-- 2. เครื่องดื่ม -->
-      ${buildProductCard(result.drinks, 'border-emerald-200', 'text-emerald-700', '🥤')}
+      ${buildProductCard(result.drinks, 'border-emerald-200', 'text-emerald-700', '🥤', rs.drinks)}
       <!-- 3. เหยื่อตกปลา -->
-      ${buildProductCard(result.bait, 'border-amber-200', 'text-emerald-700', '🪱')}
+      ${buildProductCard(result.bait, 'border-amber-200', 'text-emerald-700', '🪱', rs.bait)}
       <!-- 4. อุปกรณ์ตกปลา -->
-      ${buildProductCard(result.gear, 'border-indigo-200', 'text-indigo-700', '🧰')}
+      ${buildProductCard(result.gear, 'border-indigo-200', 'text-indigo-700', '🧰', rs.gear)}
     </div>
 
     <!-- กล่องสรุปงบประมาณแยกอิสระ 4 หมวดชัดเจน -->
@@ -659,6 +739,10 @@ function renderCostProfitReportView_() {
             <p class="font-extrabold ${fsb.rodFishProfit >= 0 ? 'text-sky-700' : 'text-rose-600'} tabular-nums">${fmtReportBaht_(fsb.rodFishProfit)}</p>
           </div>
         </div>
+        <div class="flex items-center justify-between text-[11px] bg-white/80 rounded-xl px-2.5 py-1.5 border border-sky-100 tabular-nums">
+          <span class="text-slate-600">ลงปลาจริง: <strong class="text-rose-700">${fmtReportBaht_(rs.fish)}</strong></span>
+          <span class="${fsb.totalBudget - rs.fish >= 0 ? 'text-sky-800' : 'text-rose-600'} font-extrabold">เหลือ ${fmtReportBaht_(fsb.totalBudget - rs.fish)}</span>
+        </div>
       </div>
 
       <!-- งบซื้อเครื่องดื่มเติมสต๊อก -->
@@ -677,6 +761,10 @@ function renderCostProfitReportView_() {
             <p class="text-slate-500">กำไร</p>
             <p class="font-extrabold ${result.drinks.profit >= 0 ? 'text-emerald-700' : 'text-rose-600'} tabular-nums">${fmtReportBaht_(result.drinks.profit)}</p>
           </div>
+        </div>
+        <div class="flex items-center justify-between text-[11px] bg-white/80 rounded-xl px-2.5 py-1.5 border border-emerald-100 tabular-nums">
+          <span class="text-slate-600">เติมจริง: <strong class="text-rose-700">${fmtReportBaht_(rs.drinks)}</strong></span>
+          <span class="${result.drinks.cost - rs.drinks >= 0 ? 'text-emerald-800' : 'text-rose-600'} font-extrabold">เหลือ ${fmtReportBaht_(result.drinks.cost - rs.drinks)}</span>
         </div>
       </div>
 
@@ -697,6 +785,10 @@ function renderCostProfitReportView_() {
             <p class="font-extrabold ${result.bait.profit >= 0 ? 'text-emerald-700' : 'text-rose-600'} tabular-nums">${fmtReportBaht_(result.bait.profit)}</p>
           </div>
         </div>
+        <div class="flex items-center justify-between text-[11px] bg-white/80 rounded-xl px-2.5 py-1.5 border border-amber-100 tabular-nums">
+          <span class="text-slate-600">เติมจริง: <strong class="text-rose-700">${fmtReportBaht_(rs.bait)}</strong></span>
+          <span class="${result.bait.cost - rs.bait >= 0 ? 'text-amber-800' : 'text-rose-600'} font-extrabold">เหลือ ${fmtReportBaht_(result.bait.cost - rs.bait)}</span>
+        </div>
       </div>
 
       <!-- งบซื้ออุปกรณ์ตกปลาเติมสต๊อก -->
@@ -715,6 +807,10 @@ function renderCostProfitReportView_() {
             <p class="text-slate-500">กำไร</p>
             <p class="font-extrabold ${result.gear.profit >= 0 ? 'text-indigo-700' : 'text-rose-600'} tabular-nums">${fmtReportBaht_(result.gear.profit)}</p>
           </div>
+        </div>
+        <div class="flex items-center justify-between text-[11px] bg-white/80 rounded-xl px-2.5 py-1.5 border border-indigo-100 tabular-nums">
+          <span class="text-slate-600">เติมจริง: <strong class="text-rose-700">${fmtReportBaht_(rs.gear)}</strong></span>
+          <span class="${result.gear.cost - rs.gear >= 0 ? 'text-indigo-800' : 'text-rose-600'} font-extrabold">เหลือ ${fmtReportBaht_(result.gear.cost - rs.gear)}</span>
         </div>
       </div>
     </div>

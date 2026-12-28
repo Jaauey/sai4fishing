@@ -269,14 +269,26 @@ function openExpenseCategoryManagerModal() {
 }
 
 function renderCategoryList() {
+  if (categoryManagerMode === 'expense' && typeof ensureLockedExpenseCategories === 'function') {
+    ensureLockedExpenseCategories(appState);
+  }
   const cats = getActiveCategoryArray() || [];
-  document.getElementById('cat-manage-list').innerHTML = cats.map((c, i) => `
+  document.getElementById('cat-manage-list').innerHTML = cats.map((c, i) => {
+    const isLocked = categoryManagerMode === 'expense' && typeof isLockedExpenseCategory === 'function' && isLockedExpenseCategory(c);
+    if (isLocked) {
+      return `
+      <div class="flex items-center gap-1.5 bg-slate-50 rounded-lg px-2 py-1 border border-slate-200">
+        <span class="text-xs font-bold text-slate-700 flex-1 min-w-0 truncate">🔒 ${escapeHtml(c)}</span>
+        <span class="px-2 py-1 rounded-md bg-slate-200 text-slate-600 text-[11px] font-bold shrink-0">ล็อกตาม KPI</span>
+      </div>`;
+    }
+    return `
     <div class="flex items-center gap-1.5">
       <input id="cat-edit-${i}" type="text" value="${escapeHtml(c)}" class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs" />
       <button type="button" onclick="renameCategory(${i})" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold cursor-pointer shrink-0">บันทึก</button>
       <button type="button" onclick="deleteCategory(${i})" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold cursor-pointer shrink-0">ลบ</button>
-    </div>
-  `).join('');
+    </div>`;
+  }).join('');
 }
 
 function refreshAfterCategoryChange() {
@@ -311,6 +323,7 @@ function addCategory() {
 function renameCategory(i) {
   const cats = getActiveCategoryArray();
   const oldName = cats[i];
+  if (categoryManagerMode === 'expense' && typeof isLockedExpenseCategory === 'function' && isLockedExpenseCategory(oldName)) { showToast('หมวดหมู่นี้ถูกล็อกตาม KPI ไม่สามารถแก้ไขได้', 'error'); return; }
   const newName = (document.getElementById(`cat-edit-${i}`).value || '').trim();
   if (!newName || oldName === newName) return;
   if (cats.includes(newName)) {
@@ -334,6 +347,7 @@ function deleteCategory(i) {
   const cats = getActiveCategoryArray();
   const targetName = cats[i];
   if (!targetName) return;
+  if (categoryManagerMode === 'expense' && typeof isLockedExpenseCategory === 'function' && isLockedExpenseCategory(targetName)) { showToast('หมวดหมู่นี้ถูกล็อกตาม KPI ไม่สามารถลบได้', 'error'); return; }
   if (cats.length <= 1) {
     showToast('ต้องมีหมวดหมู่อย่างน้อย 1 หมวดหมู่', 'error');
     return;
@@ -651,4 +665,3 @@ function saveSettings() {
   renderCatalog();
   showToast('บันทึกการตั้งค่าเรียบร้อย');
 }
-

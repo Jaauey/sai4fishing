@@ -1,4 +1,4 @@
-const API_VERSION = '2026-12-28.2';
+const API_VERSION = '2026-12-28.3';
 
 function doGet() {
   return HtmlService.createHtmlOutputFromFile('index')
@@ -1209,6 +1209,7 @@ function doPost(e) {
       const startDate = normalizeDateKey_(data.startDate || '');
       const endDate = normalizeDateKey_(data.endDate || '');
       const rodFishSheet = ss.getSheetByName('รายละเอียดคันเบ็ดและปลา');
+      const expSheet = ss.getSheetByName('บันทึกรายจ่าย');
       const inRange_ = function(dk) {
         if (!dk) return false;
         if (startDate && dk < startDate) return false;
@@ -1321,6 +1322,38 @@ function doPost(e) {
         }
       }
 
+      const classifyRestockKey_ = function(cat) {
+        const c = String(cat || '').trim();
+        if (c === 'ลงปลาเพิ่ม' || c.indexOf('ลงปลา') !== -1) return 'fish';
+        if (c === 'ซื้อเครื่องดื่มมาขาย' || c.indexOf('เครื่องดื่ม') !== -1) return 'drinks';
+        if (c === 'ซื้อเหยื่อตกปลามาขาย' || c.indexOf('เหยื่อ') !== -1) return 'bait';
+        if (c === 'ซื้ออุปกรณ์ตกปลามาขาย' || c.indexOf('อุปกรณ์ตกปลา') !== -1) return 'gear';
+        return '';
+      };
+      const restockExpenses = [];
+      const restockDatesByCategory = {};
+      if (expSheet && expSheet.getLastRow() > 1) {
+        const eCols = Math.min(11, expSheet.getLastColumn());
+        const eRows = expSheet.getRange(2, 1, expSheet.getLastRow() - 1, eCols).getValues();
+        for (let ei = 0; ei < eRows.length; ei++) {
+          const er = eRows[ei];
+          const dk = normalizeDateKey_(er[1]);
+          if (!dk) continue;
+          const cat = String(er[3] || '').trim();
+          const item = String(er[4] || '').trim();
+          const amt = Number(er[5]) || 0;
+          const grp = eCols >= 11 ? String(er[10] || '').trim() : '';
+          const rKey = classifyRestockKey_(cat);
+          const isLockedMatch = (cat === 'ลงปลาเพิ่ม' || cat === 'ซื้อเครื่องดื่มมาขาย' || cat === 'ซื้อเหยื่อตกปลามาขาย' || cat === 'ซื้ออุปกรณ์ตกปลามาขาย');
+          if (!isLockedMatch && grp !== 'ซื้อของมาขายเพิ่ม') continue;
+          if (!rKey) continue;
+          if (!restockDatesByCategory[dk]) restockDatesByCategory[dk] = [];
+          if (restockDatesByCategory[dk].indexOf(rKey) === -1) restockDatesByCategory[dk].push(rKey);
+          if (!inRange_(dk)) continue;
+          restockExpenses.push({ date: dk, category: cat, restockKey: rKey, item: item, amount: amt, group: grp });
+        }
+      }
+
       return ContentService.createTextOutput(JSON.stringify({
         ok: true,
         apiVersion: API_VERSION,
@@ -1330,6 +1363,8 @@ function doPost(e) {
         bills: bills,
         stockRows: stockRows,
         rodFishRows: rodFishRows,
+        restockExpenses: restockExpenses,
+        restockDatesByCategory: restockDatesByCategory,
         summaryTotals: {
           promoCost: Math.round(promoCost * 100) / 100,
           internalCost: Math.round(internalCost * 100) / 100

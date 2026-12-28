@@ -1,3 +1,16 @@
+const LOCKED_EXPENSE_CATEGORIES = ['ลงปลาเพิ่ม', 'ซื้อเครื่องดื่มมาขาย', 'ซื้อเหยื่อตกปลามาขาย', 'ซื้ออุปกรณ์ตกปลามาขาย'];
+function isLockedExpenseCategory(name) {
+  return LOCKED_EXPENSE_CATEGORIES.includes(String(name || '').trim());
+}
+function ensureLockedExpenseCategories(stateObj) {
+  const target = stateObj || (typeof appState !== 'undefined' ? appState : null);
+  if (!target) return;
+  if (!Array.isArray(target.expenseCategories)) target.expenseCategories = [];
+  LOCKED_EXPENSE_CATEGORIES.slice().reverse().forEach((c) => {
+    if (!target.expenseCategories.includes(c)) target.expenseCategories.unshift(c);
+  });
+}
+
 const STORAGE_KEY = 'fishing_pond_pos_v1';
 const DEFAULT_STATE = {
   settings: {
@@ -565,7 +578,7 @@ function updateKpiSyncLabel(text, tone = 'muted') {
   );
 }
 
-const REQUIRED_API_VERSION = '2026-12-28.2';
+const REQUIRED_API_VERSION = '2026-12-28.3';
 let hasWarnedApiVersionMismatch = false;
 
 async function loadTodayKpiFromSheet(manual = false) {
