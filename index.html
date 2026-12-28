@@ -62,6 +62,9 @@
       <button type="button" data-tab="activities" onclick="switchTab('activities')" class="nav-tab px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition flex items-center gap-1.5">
         <span>🎁 กิจกรรม</span>
       </button>
+      <button type="button" data-tab="report" onclick="switchTab('report')" class="nav-tab px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition flex items-center gap-1.5">
+        <span>📊 รายงานต้นทุน&amp;กำไร</span>
+      </button>
     </div>
   </header>
 
@@ -393,6 +396,35 @@
         </div>
         <div id="act-history-list" class="space-y-2.5"></div>
       </div>
+    </section>
+
+    <!-- แท็บ 6: รายงานต้นทุนและกำไรของรายการสินค้า -->
+    <section id="tab-report" class="tab-panel hidden space-y-4">
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2.5">
+          <div>
+            <h2 class="text-base sm:text-lg font-extrabold text-slate-900">📊 รายงานยอดต้นทุนและกำไรของรายการสินค้า</h2>
+            <p class="text-xs text-slate-500">แยก 4 กลุ่ม KPI (คันเบ็ดและปลาชั่งออก / เครื่องดื่ม / เหยื่อตกปลา / อุปกรณ์ตกปลา) เพื่อวางแผนเติมสต๊อกและงบลงปลาเพิ่มรอบถัดไป</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="report-sync-status" class="text-xs font-bold text-slate-400"></span>
+            <button type="button" onclick="loadCostProfitReport(true)" class="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs sm:text-sm font-bold cursor-pointer transition">รีเฟรชข้อมูล</button>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" data-rpreset="today" onclick="setReportPreset('today')" class="report-preset-btn min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition bg-slate-100 text-slate-700 hover:bg-slate-200">วันนี้</button>
+          <button type="button" data-rpreset="7d" onclick="setReportPreset('7d')" class="report-preset-btn min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition bg-slate-900 text-white shadow-sm">7 วันล่าสุด</button>
+          <button type="button" data-rpreset="all" onclick="setReportPreset('all')" class="report-preset-btn min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition bg-slate-100 text-slate-700 hover:bg-slate-200">ทั้งหมด</button>
+          <button type="button" data-rpreset="custom" onclick="setReportPreset('custom')" class="report-preset-btn min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition bg-slate-100 text-slate-700 hover:bg-slate-200">เลือกช่วงวันที่</button>
+          <div id="report-custom-range" class="hidden flex flex-wrap items-center gap-2">
+            <input id="report-start-date" type="date" class="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 text-xs sm:text-sm" />
+            <span class="text-xs text-slate-500">ถึง</span>
+            <input id="report-end-date" type="date" class="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 text-xs sm:text-sm" />
+            <button type="button" onclick="applyReportCustomRange()" class="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold cursor-pointer transition">ดูรายงาน</button>
+          </div>
+        </div>
+      </div>
+      <div id="report-content" class="space-y-4"></div>
     </section>
   </main>
 
@@ -1387,15 +1419,16 @@
     </div>
   </div>
 
-<script src="assets/js/core.js?v=20261227-1"></script>
-<script src="assets/js/bills.js?v=20261227-1"></script>
-<script src="assets/js/payments.js?v=20261227-1"></script>
-<script src="assets/js/history.js?v=20261227-1"></script>
-<script src="assets/js/close-pond.js?v=20261227-1"></script>
-<script src="assets/js/expenses.js?v=20261227-1"></script>
-<script src="assets/js/catalog.js?v=20261227-1"></script>
-<script src="assets/js/stock-auth.js?v=20261227-1"></script>
-<script src="assets/js/activities.js?v=20261227-1"></script>
+<script src="assets/js/core.js?v=20261228-1"></script>
+<script src="assets/js/bills.js?v=20261228-1"></script>
+<script src="assets/js/payments.js?v=20261228-1"></script>
+<script src="assets/js/history.js?v=20261228-1"></script>
+<script src="assets/js/close-pond.js?v=20261228-1"></script>
+<script src="assets/js/expenses.js?v=20261228-1"></script>
+<script src="assets/js/catalog.js?v=20261228-1"></script>
+<script src="assets/js/stock-auth.js?v=20261228-1"></script>
+<script src="assets/js/activities.js?v=20261228-1"></script>
+<script src="assets/js/report.js?v=20261228-2"></script>
   <!-- Modal: ชำระเงินบางรายการ (เลือกเป็นรายการ) -->
   <div id="modal-partial-pay" class="fixed inset-0 z-[56] hidden modal-backdrop flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">

@@ -1,4 +1,4 @@
-const API_VERSION = '2026-12-27.1';
+const API_VERSION = '2026-12-28.1';
 
 function doGet() {
   return HtmlService.createHtmlOutputFromFile('index')
@@ -1165,6 +1165,113 @@ function doPost(e) {
         }
       }
       return ContentService.createTextOutput(JSON.stringify({ ok: true, apiVersion: API_VERSION, date: targetDate, bills: bills, summaries: summaries })).setMimeType(ContentService.MimeType.JSON);
+    }
+
+    if (action === 'cost_profit_report') {
+      const startDate = normalizeDateKey_(data.startDate || '');
+      const endDate = normalizeDateKey_(data.endDate || '');
+      const inRange_ = function(dk) {
+        if (!dk) return false;
+        if (startDate && dk < startDate) return false;
+        if (endDate && dk > endDate) return false;
+        return true;
+      };
+
+      const billsSheet = ss.getSheetByName('รายละเอียดบิล');
+      const stockSheet = ss.getSheetByName('สต๊อกสินค้า');
+      const summarySheet = ss.getSheetByName('สรุปยอดขายรายวัน');
+
+      const bills = [];
+      if (billsSheet && billsSheet.getLastRow() > 1) {
+        const bOff = sheetHasTimeCol_(billsSheet) ? 1 : 0;
+        const bCols = Math.max(14 + bOff, Math.min(18 + bOff, billsSheet.getLastColumn()));
+        const bRows = billsSheet.getRange(2, 1, billsSheet.getLastRow() - 1, bCols).getValues();
+        for (let i = 0; i < bRows.length; i++) {
+          const r = bRows[i];
+          const dk = normalizeDateKey_(r[1]);
+          if (!inRange_(dk)) continue;
+          bills.push({
+            date: dk,
+            type: String(r[5 + bOff] || ''),
+            rodsText: String(r[6 + bOff] || ''),
+            fishWeightKg: Number(r[8 + bOff]) || 0,
+            fishTotal: Number(r[9 + bOff]) || 0,
+            discount: Number(r[10 + bOff]) || 0,
+            grandTotal: Number(r[11 + bOff]) || 0,
+            orderCost: Number(r[12 + bOff]) || 0
+          });
+        }
+      }
+
+      const stockRows = [];
+      if (stockSheet && stockSheet.getLastRow() > 1) {
+        const stCols = Math.min(16, stockSheet.getLastColumn());
+        const stRows = stockSheet.getRange(2, 1, stockSheet.getLastRow() - 1, stCols).getValues();
+        for (let j = 0; j < stRows.length; j++) {
+          const s = stRows[j];
+          const dk = normalizeDateKey_(s[0]);
+          if (!inRange_(dk)) continue;
+          if (stCols >= 16) {
+            stockRows.push({
+              date: dk,
+              category: String(s[1] || '').trim(),
+              name: String(s[2] || '').trim(),
+              unit: String(s[3] || '').trim(),
+              soldQty: Number(s[6]) || 0,
+              unitCost: Number(s[10]) || 0,
+              unitPrice: Number(s[11]) || 0,
+              salesValue: Number(s[13]) || 0,
+              costValue: Number(s[14]) || 0,
+              profitValue: Number(s[15]) || 0
+            });
+          } else {
+            const sold = Number(s[5]) || 0;
+            stockRows.push({
+              date: dk,
+              category: String(s[1] || '').trim(),
+              name: String(s[2] || '').trim(),
+              unit: String(s[3] || '').trim(),
+              soldQty: sold,
+              unitCost: 0,
+              unitPrice: 0,
+              salesValue: 0,
+              costValue: 0,
+              profitValue: 0
+            });
+          }
+        }
+      }
+
+      const availableDatesSet = {};
+      let promoCost = 0;
+      let internalCost = 0;
+      if (summarySheet && summarySheet.getLastRow() > 1) {
+        const smCols = Math.min(18, summarySheet.getLastColumn());
+        const smRows = summarySheet.getRange(2, 1, summarySheet.getLastRow() - 1, smCols).getValues();
+        for (let k = 0; k < smRows.length; k++) {
+          const sm = smRows[k];
+          const dk = normalizeDateKey_(sm[0]);
+          if (!dk) continue;
+          availableDatesSet[dk] = true;
+          if (!inRange_(dk)) continue;
+          if (smCols >= 17) promoCost += Number(sm[16]) || 0;
+          if (smCols >= 18) internalCost += Number(sm[17]) || 0;
+        }
+      }
+
+      return ContentService.createTextOutput(JSON.stringify({
+        ok: true,
+        apiVersion: API_VERSION,
+        startDate: startDate,
+        endDate: endDate,
+        availableDates: Object.keys(availableDatesSet).sort(),
+        bills: bills,
+        stockRows: stockRows,
+        summaryTotals: {
+          promoCost: Math.round(promoCost * 100) / 100,
+          internalCost: Math.round(internalCost * 100) / 100
+        }
+      })).setMimeType(ContentService.MimeType.JSON);
     }
 
     if (action === 'expense') {

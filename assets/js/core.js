@@ -548,6 +548,7 @@ function switchTab(tab) {
   if (tab === 'expenses') renderExpenses();
   if (tab === 'catalog') renderCatalog();
   if (tab === 'activities') renderActivities();
+  if (tab === 'report' && typeof renderCostProfitReport === 'function') renderCostProfitReport();
 }
 
 let sheetTodayKpi = null;
@@ -564,7 +565,7 @@ function updateKpiSyncLabel(text, tone = 'muted') {
   );
 }
 
-const REQUIRED_API_VERSION = '2026-12-27.1';
+const REQUIRED_API_VERSION = '2026-12-28.1';
 let hasWarnedApiVersionMismatch = false;
 
 async function loadTodayKpiFromSheet(manual = false) {
