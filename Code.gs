@@ -835,29 +835,6 @@ function doPost(e) {
       const netCash = round2_(totalSales - totalExpenses);
       const netProfit = round2_(totalSales - totalCost - totalExpenses);
       const realProfit = round2_(totalSales - totalCost - dailyExpenses);
-      const rodFishRows = [];
-      if (rodFishSheet && rodFishSheet.getLastRow() > 1) {
-        const rfCols = Math.min(10, rodFishSheet.getLastColumn());
-        const rfRows = rodFishSheet.getRange(2, 1, rodFishSheet.getLastRow() - 1, rfCols).getValues();
-        for (let m = 0; m < rfRows.length; m++) {
-          const rf = rfRows[m];
-          const dk = normalizeDateKey_(rf[0]);
-          if (!inRange_(dk)) continue;
-          rodFishRows.push({
-            date: dk,
-            itemType: String(rf[1] || '').trim(),
-            name: String(rf[2] || '').trim(),
-            qty: Number(rf[3]) || 0,
-            unit: String(rf[4] || '').trim(),
-            unitPrice: Number(rf[5]) || 0,
-            unitCost: Number(rf[6]) || 0,
-            salesValue: Number(rf[7]) || 0,
-            costValue: Number(rf[8]) || 0,
-            profitValue: Number(rf[9]) || 0
-          });
-        }
-      }
-
       return ContentService.createTextOutput(JSON.stringify({
         ok: true,
         apiVersion: API_VERSION,
@@ -1127,7 +1104,6 @@ function doPost(e) {
       const targetDate = normalizeDateKey_(data.date || '');
       const billsSheet = ss.getSheetByName('รายละเอียดบิล');
       const slipSheet = ss.getSheetByName('ประวัติชำระและสลิป');
-      const rodFishSheet = ss.getSheetByName('รายละเอียดคันเบ็ดและปลา');
       const summarySheet = ss.getSheetByName('สรุปยอดขายรายวัน');
       const slipsByBillId = {};
       if (slipSheet && slipSheet.getLastRow() > 1) {
@@ -1232,6 +1208,7 @@ function doPost(e) {
     if (action === 'cost_profit_report') {
       const startDate = normalizeDateKey_(data.startDate || '');
       const endDate = normalizeDateKey_(data.endDate || '');
+      const rodFishSheet = ss.getSheetByName('รายละเอียดคันเบ็ดและปลา');
       const inRange_ = function(dk) {
         if (!dk) return false;
         if (startDate && dk < startDate) return false;
@@ -1318,6 +1295,29 @@ function doPost(e) {
           if (!inRange_(dk)) continue;
           if (smCols >= 17) promoCost += Number(sm[16]) || 0;
           if (smCols >= 18) internalCost += Number(sm[17]) || 0;
+        }
+      }
+
+      const rodFishRows = [];
+      if (rodFishSheet && rodFishSheet.getLastRow() > 1) {
+        const rfCols = Math.min(10, rodFishSheet.getLastColumn());
+        const rfRows = rodFishSheet.getRange(2, 1, rodFishSheet.getLastRow() - 1, rfCols).getValues();
+        for (let m = 0; m < rfRows.length; m++) {
+          const rf = rfRows[m];
+          const dk = normalizeDateKey_(rf[0]);
+          if (!inRange_(dk)) continue;
+          rodFishRows.push({
+            date: dk,
+            itemType: String(rf[1] || '').trim(),
+            name: String(rf[2] || '').trim(),
+            qty: Number(rf[3]) || 0,
+            unit: String(rf[4] || '').trim(),
+            unitPrice: Number(rf[5]) || 0,
+            unitCost: Number(rf[6]) || 0,
+            salesValue: Number(rf[7]) || 0,
+            costValue: Number(rf[8]) || 0,
+            profitValue: Number(rf[9]) || 0
+          });
         }
       }
 
