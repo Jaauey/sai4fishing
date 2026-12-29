@@ -2,20 +2,121 @@ body { font-family: 'Noto Sans Thai', 'Inter', sans-serif; }
 .tabular-nums { font-variant-numeric: tabular-nums; }
 .modal-backdrop { background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(3px); }
 @media print {
+  @page {
+    size: 58mm auto;
+    margin: 1mm 2mm;
+  }
   .no-print { display: none !important; }
-  body { background: #fff !important; }
+  html, body {
+    background: #fff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    color: #000 !important;
+  }
   body.printing-receipt > main,
   body.printing-receipt > header,
   body.printing-receipt > section { display: none !important; }
   body.printing-receipt #modal-paid-bill-detail {
     position: static !important;
+    display: block !important;
     background: #fff !important;
     backdrop-filter: none !important;
     padding: 0 !important;
+    margin: 0 !important;
   }
   body.printing-receipt #modal-paid-bill-detail > div {
+    width: 100% !important;
+    max-width: 54mm !important;
+    padding: 1mm 0 !important;
+    margin: 0 auto !important;
+    border: none !important;
+    border-radius: 0 !important;
     box-shadow: none !important;
     max-height: none !important;
-    border: 1px dashed #94a3b8 !important;
+    overflow: visible !important;
+    font-size: 9.5px !important;
+    line-height: 1.2 !important;
+    color: #000 !important;
+  }
+  /* Collapse Tailwind vertical spacing for compact 58mm receipts */
+  body.printing-receipt #modal-paid-bill-detail > div > * + * {
+    margin-top: 1.2mm !important;
+  }
+  body.printing-receipt #modal-paid-bill-detail [class*="space-y-"] > * + * {
+    margin-top: 0.4mm !important;
+  }
+  /* Compact header & logo */
+  body.printing-receipt #modal-paid-bill-detail img {
+    width: 11mm !important;
+    height: 11mm !important;
+    margin: 0 auto 0.5mm !important;
+  }
+  body.printing-receipt #pbd-pond-name {
+    font-size: 11px !important;
+    line-height: 1.15 !important;
+  }
+  body.printing-receipt #pbd-customer-name {
+    font-size: 11px !important;
+    margin-top: 0.5mm !important;
+  }
+  body.printing-receipt #pbd-bill-no,
+  body.printing-receipt #pbd-type-badge,
+  body.printing-receipt #pbd-ticket-badge {
+    padding: 0 3px !important;
+    font-size: 9px !important;
+    border-radius: 2px !important;
+    background: none !important;
+    border: 1px solid #000 !important;
+    color: #000 !important;
+  }
+  body.printing-receipt #pbd-meta,
+  body.printing-receipt #pbd-duration {
+    font-size: 8.5px !important;
+    color: #000 !important;
+  }
+  body.printing-receipt #pbd-bill-id {
+    font-size: 7.5px !important;
+    color: #000 !important;
+  }
+  body.printing-receipt #pbd-receipt-link {
+    display: none !important;
+  }
+  /* Replace padded rounded boxes with slim dashed dividers */
+  body.printing-receipt #pbd-rods-section,
+  body.printing-receipt #pbd-orders-section,
+  body.printing-receipt #pbd-fish-section,
+  body.printing-receipt #modal-paid-bill-detail > div > div {
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    padding: 1mm 0 !important;
+    border-left: none !important;
+    border-right: none !important;
+    border-bottom: none !important;
+    border-top: 1px dashed #000 !important;
+  }
+  body.printing-receipt #modal-paid-bill-detail > div > div:first-child {
+    border-top: none !important;
+    padding-top: 0 !important;
+  }
+  body.printing-receipt #pbd-rods-section h4,
+  body.printing-receipt #pbd-orders-section h4 {
+    font-size: 9.5px !important;
+    margin-bottom: 0.4mm !important;
+  }
+  body.printing-receipt #pbd-rods-list,
+  body.printing-receipt #pbd-orders-list,
+  body.printing-receipt #pbd-fish-section,
+  body.printing-receipt #pbd-fish-fee {
+    font-size: 9px !important;
+    color: #000 !important;
+  }
+  /* Keep grand total crisp and bold */
+  body.printing-receipt #pbd-grand-total {
+    font-size: 13px !important;
+    color: #000 !important;
+  }
+  body.printing-receipt #modal-paid-bill-detail * {
+    color: #000 !important;
   }
 }
