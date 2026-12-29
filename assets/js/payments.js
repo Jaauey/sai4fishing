@@ -661,6 +661,19 @@ async function ensureReceiptImageOnDrive(bill) {
   return '';
 }
 
+function triggerAutoPrintIfEnabled(paidBill) {
+  if (!paidBill || !isAutoPrintThermalEnabled()) return;
+  const pbdModal = document.getElementById('modal-paid-bill-detail');
+  if (!pbdModal || pbdModal.classList.contains('hidden') || String(currentPaidBillDetailId) !== String(paidBill.id)) {
+    if (typeof openPaidBillDetailModal === 'function') openPaidBillDetailModal(paidBill.id);
+  }
+  if (isAndroidDevice()) {
+    printThermalBillViaRawBT(paidBill);
+  } else if (typeof printReceiptModal === 'function') {
+    setTimeout(() => printReceiptModal(), 250);
+  }
+}
+
 async function confirmCheckout() {
   const idx = (appState.activeBills || []).findIndex((b) => b.id === checkoutBillId);
   if (idx === -1) return;
@@ -723,13 +736,7 @@ async function confirmCheckout() {
   renderBillsList();
   showToast(`ปิดบิล #${paid.billNo} เรียบร้อย`);
   openPaidBillDetailModal(paid.id);
-  if (isAutoPrintThermalEnabled()) {
-    if (isAndroidDevice()) {
-      printThermalBillViaRawBT(paid);
-    } else if (typeof printReceiptModal === 'function') {
-      setTimeout(() => printReceiptModal(), 250);
-    }
-  }
+  triggerAutoPrintIfEnabled(paid);
   ensureReceiptImageOnDrive(paid).then((rUrl) => {
     if (rUrl) saveState();
   });

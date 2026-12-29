@@ -741,6 +741,7 @@ function createNewBill(closeImmediately = false) {
         renderHistory();
         showToast(`รับชำระ ${formatCurrency(totalAmt)} และปิดบิล #${billNo} เรียบร้อย`);
         openPaidBillDetailModal(paid.id);
+        if (typeof triggerAutoPrintIfEnabled === 'function') triggerAutoPrintIfEnabled(paid);
         ensureReceiptImageOnDrive(paid).then((rUrl) => {
           if (rUrl) saveState();
         });
@@ -1355,6 +1356,7 @@ function submitWeighFish(mode = 'instant') {
       closeModal('modal-weigh-fish');
       renderHeaderAndKPIs();
       showToast(`รับชำระไม่เปิดบิล/ชั่งปลาออก ${formatCurrency(fc.grandTotal)} (#${billNo}) เรียบร้อย`);
+      if (typeof triggerAutoPrintIfEnabled === 'function') triggerAutoPrintIfEnabled(paidFish);
     }
   });
 }
@@ -1601,6 +1603,7 @@ function submitOrderPicker(actionMode = 'default') {
         closeModal('modal-order-picker');
         renderHeaderAndKPIs();
         showToast(`รับชำระ ${formatCurrency(total)} และบันทึกขายหน้าร้าน #${billNo} เรียบร้อย`);
+        if (typeof triggerAutoPrintIfEnabled === 'function') triggerAutoPrintIfEnabled(paidWalkin);
       }
     });
   }
