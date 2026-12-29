@@ -4,7 +4,7 @@ body { font-family: 'Noto Sans Thai', 'Inter', sans-serif; }
 @media print {
   @page {
     size: 58mm auto;
-    margin: 1mm 2mm;
+    margin: 0mm;
   }
   .no-print { display: none !important; }
   html, body {
@@ -12,6 +12,7 @@ body { font-family: 'Noto Sans Thai', 'Inter', sans-serif; }
     margin: 0 !important;
     padding: 0 !important;
     color: #000 !important;
+    width: 48mm !important;
   }
   body.printing-receipt > main,
   body.printing-receipt > header,
@@ -23,18 +24,20 @@ body { font-family: 'Noto Sans Thai', 'Inter', sans-serif; }
     backdrop-filter: none !important;
     padding: 0 !important;
     margin: 0 !important;
+    width: 48mm !important;
   }
   body.printing-receipt #modal-paid-bill-detail > div {
-    width: 100% !important;
-    max-width: 54mm !important;
-    padding: 1mm 0 !important;
-    margin: 0 auto !important;
+    box-sizing: border-box !important;
+    width: 45mm !important;
+    max-width: 45mm !important;
+    padding: 1mm 1.5mm 2mm !important;
+    margin: 0 !important;
     border: none !important;
     border-radius: 0 !important;
     box-shadow: none !important;
     max-height: none !important;
     overflow: visible !important;
-    font-size: 9.5px !important;
+    font-size: 9px !important;
     line-height: 1.2 !important;
     color: #000 !important;
   }
