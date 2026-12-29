@@ -30,7 +30,7 @@ body { font-family: 'Noto Sans Thai', 'Inter', sans-serif; }
     box-sizing: border-box !important;
     width: 45mm !important;
     max-width: 45mm !important;
-    padding: 1mm 1.5mm 2mm !important;
+    padding: 1mm 1.5mm 12mm !important;
     margin: 0 !important;
     border: none !important;
     border-radius: 0 !important;
