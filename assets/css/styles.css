@@ -30,7 +30,7 @@ body { font-family: 'Noto Sans Thai', 'Inter', sans-serif; }
     box-sizing: border-box !important;
     width: 45mm !important;
     max-width: 45mm !important;
-    padding: 1mm 1.5mm 12mm !important;
+    padding: 1mm 1.5mm 2mm !important;
     margin: 0 !important;
     border: none !important;
     border-radius: 0 !important;
@@ -121,5 +121,15 @@ body { font-family: 'Noto Sans Thai', 'Inter', sans-serif; }
   }
   body.printing-receipt #modal-paid-bill-detail * {
     color: #000 !important;
+  }
+  /* Force thermal driver to feed paper past tear bar without trimming trailing whitespace */
+  body.printing-receipt #modal-paid-bill-detail > div::after {
+    content: ".";
+    display: block;
+    margin-top: 16mm;
+    font-size: 6px;
+    line-height: 1;
+    color: #000 !important;
+    text-align: center;
   }
 }
