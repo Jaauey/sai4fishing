@@ -174,7 +174,7 @@ function computeCostProfitReport(params) {
   });
 
   const consumeLiveBillRodsAndFish = (b) => {
-    if (!b || b.status === 'cancelled' || b.status === 'voided' || b.isVoided) return;
+    if (!b || b.voided || b.isVoided || b.status === 'cancelled' || b.status === 'voided') return;
     const dk = reportNormalizeDate_(b.date || (b.paidAt || b.createdAt || '').slice(0, 10));
     if (dk && !inRange(dk)) return;
     let rTot = 0;
@@ -309,7 +309,7 @@ function computeCostProfitReport(params) {
 
   // เติมรายการสินค้าจากบิลสดวันนี้เฉพาะวันที่ยังไม่มีใน สต๊อกสินค้า
   (liveBills || []).forEach((b) => {
-    if (!b || b.status === 'cancelled' || b.status === 'voided' || b.isVoided) return;
+    if (!b || b.voided || b.isVoided || b.status === 'cancelled' || b.status === 'voided') return;
     const dk = reportNormalizeDate_(b.date || (b.paidAt || b.createdAt || '').slice(0, 10));
     if (dk && !inRange(dk)) return;
     if (dk && stockDates.has(dk)) return;
@@ -597,7 +597,7 @@ function renderCostProfitReportView_() {
   }
 
   // รวมข้อมูลจากชีท + บิลสดในเครื่อง (ไม่นับซ้ำวัน)
-  const liveBills = (appState.paidBills || []).concat((appState.activeBills || []).filter((b) => b.status === 'paid'));
+  const liveBills = (appState.paidBills || []).concat((appState.activeBills || []).filter((b) => b.status === 'paid')).filter((b) => b && !b.voided && !b.isVoided && b.status !== 'cancelled' && b.status !== 'voided');
   const summaryTotals = sd.summaryTotals || {};
   const result = computeCostProfitReport({
     bills: sd.bills || [],

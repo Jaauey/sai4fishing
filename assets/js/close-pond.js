@@ -109,7 +109,7 @@ function getClosePondPayload(dateStr) {
   let dayFishCost = 0;
   let dayFreeRods = 0;
   (bills || []).forEach((b) => {
-    if (!b || b.status === 'cancelled' || b.status === 'voided' || b.isVoided) return;
+    if (!b || b.voided || b.isVoided || b.status === 'cancelled' || b.status === 'voided') return;
     (b.rods || []).forEach((r) => {
       const rName = String(r.name || 'คันเบ็ด').trim();
       const rQty = Math.max(0, Number(r.qty) || 0);
