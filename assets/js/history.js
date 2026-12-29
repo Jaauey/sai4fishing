@@ -208,6 +208,14 @@ function renderHistory() {
 }
 
 function printReceiptModal() {
+  if (typeof isAndroidDevice === 'function' && isAndroidDevice() && typeof printThermalBillViaRawBT === 'function') {
+    const bill = (appState.paidBills || []).find((x) => String(x.id) === String(currentPaidBillDetailId))
+      || (typeof sheetHistoryBills !== 'undefined' ? sheetHistoryBills : []).find((x) => String(x.id) === String(currentPaidBillDetailId));
+    if (bill) {
+      printThermalBillViaRawBT(bill);
+      return;
+    }
+  }
   document.body.classList.add('printing-receipt');
   window.print();
   setTimeout(() => document.body.classList.remove('printing-receipt'), 300);

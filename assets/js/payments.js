@@ -52,6 +52,8 @@ function openCheckoutModal(billId) {
   document.getElementById('co-subtitle').textContent = `บิล #${bill.billNo} • ${bill.customerName}`;
   document.getElementById('co-fish-weight').value = String(bill.fishWeightKg || 0);
   document.getElementById('co-discount').value = String(bill.discount || 0);
+  const autoPrintEl = document.getElementById('co-auto-print-toggle');
+  if (autoPrintEl) autoPrintEl.checked = isAutoPrintThermalEnabled();
   renderCheckoutExtraItems();
   setCheckoutMethod('cash');
   updateCheckoutTotals();
@@ -528,6 +530,119 @@ async function generateReceiptImageDataUrl(bill) {
   return canvas.toDataURL('image/jpeg', 0.85);
 }
 
+const AUTO_PRINT_THERMAL_KEY = 'sai4_auto_print_58mm';
+
+function isAutoPrintThermalEnabled() {
+  try {
+    return localStorage.getItem(AUTO_PRINT_THERMAL_KEY) === '1';
+  } catch (e) {
+    return false;
+  }
+}
+
+function setAutoPrintThermalEnabled(enabled) {
+  try {
+    localStorage.setItem(AUTO_PRINT_THERMAL_KEY, enabled ? '1' : '0');
+  } catch (e) {}
+}
+
+function isAndroidDevice() {
+  return /Android/i.test(navigator.userAgent || '');
+}
+
+function canvasToEscPosRasterBase64_(canvas) {
+  const width = canvas.width;
+  const height = canvas.height;
+  const widthBytes = Math.ceil(width / 8);
+  const ctx = canvas.getContext('2d');
+  const imgData = ctx.getImageData(0, 0, width, height).data;
+
+  // Header: ESC @ (init), GS v 0 m xL xH yL yH (raster bit image)
+  const header = [
+    0x1b, 0x40,
+    0x1d, 0x76, 0x30, 0x00,
+    widthBytes & 0xff, (widthBytes >> 8) & 0xff,
+    height & 0xff, (height >> 8) & 0xff
+  ];
+  // Feed 4 lines for manual tear bar on 58mm thermal printers
+  const footer = [0x1b, 0x64, 0x04];
+  const bytes = new Uint8Array(header.length + widthBytes * height + footer.length);
+  bytes.set(header, 0);
+
+  let offset = header.length;
+  for (let y = 0; y < height; y++) {
+    for (let xByte = 0; xByte < widthBytes; xByte++) {
+      let b = 0;
+      for (let bit = 0; bit < 8; bit++) {
+        const x = xByte * 8 + bit;
+        if (x < width) {
+          const idx = (y * width + x) * 4;
+          const a = imgData[idx + 3];
+          const lum = a < 128 ? 255 : (0.299 * imgData[idx] + 0.587 * imgData[idx + 1] + 0.114 * imgData[idx + 2]);
+          if (lum < 185) b |= (1 << (7 - bit));
+        }
+      }
+      bytes[offset++] = b;
+    }
+  }
+  bytes.set(footer, offset);
+
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+async function generateThermal58mmCanvas_(bill) {
+  const dataUrl = await generateReceiptImageDataUrl(bill);
+  if (!dataUrl || !dataUrl.startsWith('data:image/')) return null;
+  const img = await new Promise((resolve) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => resolve(null);
+    el.src = dataUrl;
+  });
+  if (!img || !img.width || !img.height) return null;
+
+  const targetW = 384; // 58mm thermal head width @ 203 dpi
+  const targetH = Math.max(1, Math.round((img.height * targetW) / img.width));
+  const canvas = document.createElement('canvas');
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, targetW, targetH);
+  ctx.drawImage(img, 0, 0, targetW, targetH);
+  return canvas;
+}
+
+async function printThermalBillViaRawBT(bill) {
+  if (!bill) return false;
+  try {
+    const canvas = await generateThermal58mmCanvas_(bill);
+    if (!canvas) {
+      if (typeof showToast === 'function') showToast('สร้างรูปใบเสร็จ 58mm ไม่สำเร็จ', 'error');
+      return false;
+    }
+    const escPosBase64 = canvasToEscPosRasterBase64_(canvas);
+    const a = document.createElement('a');
+    a.href = 'rawbt:base64,' + escPosBase64;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { if (a.parentNode) a.parentNode.removeChild(a); }, 100);
+    if (typeof showToast === 'function') showToast(`กำลังส่งใบเสร็จ #${bill.billNo || ''} ไปพิมพ์ 58mm`);
+    return true;
+  } catch (err) {
+    console.warn('RawBT print error:', err);
+    if (typeof showToast === 'function') showToast('ส่งพิมพ์เข้า RawBT ไม่สำเร็จ', 'error');
+    return false;
+  }
+}
+
 async function ensureReceiptImageOnDrive(bill) {
   if (!bill || (bill.receiptImageUrl && /^https?:\/\//i.test(bill.receiptImageUrl))) return bill?.receiptImageUrl || '';
   if (!appState?.settings?.webhookUrl) return '';
@@ -608,6 +723,13 @@ async function confirmCheckout() {
   renderBillsList();
   showToast(`ปิดบิล #${paid.billNo} เรียบร้อย`);
   openPaidBillDetailModal(paid.id);
+  if (isAutoPrintThermalEnabled()) {
+    if (isAndroidDevice()) {
+      printThermalBillViaRawBT(paid);
+    } else if (typeof printReceiptModal === 'function') {
+      setTimeout(() => printReceiptModal(), 250);
+    }
+  }
   ensureReceiptImageOnDrive(paid).then((rUrl) => {
     if (rUrl) saveState();
   });
