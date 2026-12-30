@@ -578,7 +578,7 @@ function canvasToEscPosRasterBase64_(canvas) {
             const idx = (y * width + x) * 4;
             const a = imgData[idx + 3];
             const lum = a < 128 ? 255 : (0.299 * imgData[idx] + 0.587 * imgData[idx + 1] + 0.114 * imgData[idx + 2]);
-            if (lum < 185) b |= (1 << (7 - bit));
+            if (lum < 140) b |= (1 << (7 - bit));
           }
         }
         parts.push(b);
@@ -654,7 +654,7 @@ async function generateThermal58mmCanvas_(bill) {
     drawOps.push((ctx) => {
       ctx.save();
       ctx.strokeStyle = '#000000';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1;
       ctx.setLineDash([6, 4]);
       ctx.beginPath();
       ctx.moveTo(pad, yy);
@@ -732,19 +732,19 @@ async function generateThermal58mmCanvas_(bill) {
     y += logoSize + 4;
   }
   addCenterText(pondName, 24, 'bold', 32);
-  addCenterText('ใบเสร็จรับเงิน', 18, 'bold', 24);
+  addCenterText('ใบเสร็จรับเงิน', 18, 'normal', 24);
   addDash();
 
   // 2) Bill Meta
   const typeLabel = bill.billType === 'quick_sale' ? 'ไม่เปิดบิล/ขายหน้าร้าน' : (bill.billType === 'fish_only' ? 'ซื้อปลาอย่างเดียว' : 'บิลตกปลา');
   addRow(`#${bill.billNo || '-'}`, typeLabel, 19, 'bold', 16, 26);
-  addLeftText(bill.customerName || '-', 20, 'bold', 26);
-  if (bill.spot) addLeftText(`ซุ้ม/จุด: ${bill.spot}`, 16, 'bold', 22);
+  addLeftText(bill.customerName || '-', 19, 'normal', 25);
+  if (bill.spot) addLeftText(`ซุ้ม/จุด: ${bill.spot}`, 16, 'normal', 22);
   if (bill.ticketNumbers && bill.ticketNumbers.length) {
-    addLeftText(`เลขตั๋ว: ${bill.ticketNumbers.join(', ')}`, 16, 'bold', 22);
+    addLeftText(`เลขตั๋ว: ${bill.ticketNumbers.join(', ')}`, 16, 'normal', 22);
   }
   const paidDateStr = bill.paidAt ? `${toLocalDateStr(bill.paidAt)} ${formatTimeTH(bill.paidAt)} น.` : '';
-  if (paidDateStr) addLeftText(`ชำระ: ${paidDateStr}`, 16, 'bold', 22);
+  if (paidDateStr) addLeftText(`ชำระ: ${paidDateStr}`, 16, 'normal', 22);
   addDash();
 
   // 3) Rods
@@ -753,10 +753,10 @@ async function generateThermal58mmCanvas_(bill) {
     rods.forEach((r) => {
       const qty = Number(r.qty) || 0;
       const amt = round2((Number(r.price) || 0) * qty);
-      addRow(`${r.name || 'คันเบ็ด'} x${qty}`, formatCurrency(amt), 17, 'bold', 17, 25);
+      addRow(`${r.name || 'คันเบ็ด'} x${qty}`, formatCurrency(amt), 17, 'normal', 17, 25);
     });
     if (fishOnlyRodCount > 0) {
-      addRow(`สิทธิ์ปลาฟรี x${fishOnlyRodCount} คัน`, '฿0', 17, 'bold', 17, 25);
+      addRow(`สิทธิ์ปลาฟรี x${fishOnlyRodCount} คัน`, '฿0', 17, 'normal', 17, 25);
     }
     addDash();
   }
@@ -767,38 +767,38 @@ async function generateThermal58mmCanvas_(bill) {
     orders.forEach((o) => {
       const qty = Number(o.qty) || 0;
       const amt = round2((Number(o.price) || 0) * qty);
-      addRow(`${o.name || 'สินค้า'} x${qty}`, formatCurrency(amt), 17, 'bold', 17, 25);
+      addRow(`${o.name || 'สินค้า'} x${qty}`, formatCurrency(amt), 17, 'normal', 17, 25);
     });
     addDash();
   }
 
   // 5) Fish
   if (hasFish) {
-    addRow(`ปลาชั่งออก (${fishKg.toFixed(2)} กก.)`, formatCurrency(fishTotal), 17, 'bold', 17, 25);
+    addRow(`ปลาชั่งออก (${fishKg.toFixed(2)} กก.)`, formatCurrency(fishTotal), 17, 'normal', 17, 25);
     addDash();
   }
 
   // 6) Totals
-  if (rodTotal > 0) addRow('ค่าคันเบ็ด', formatCurrency(rodTotal), 17, 'bold', 17, 24);
-  if (orderTotal > 0) addRow('ค่าสินค้าเพิ่มเติม', formatCurrency(orderTotal), 17, 'bold', 17, 24);
-  if (fishTotal > 0) addRow('ค่าปลาชั่งออก', formatCurrency(fishTotal), 17, 'bold', 17, 24);
-  if (discount > 0) addRow('ส่วนลด', `-${formatCurrency(discount)}`, 17, 'bold', 17, 24);
+  if (rodTotal > 0) addRow('ค่าคันเบ็ด', formatCurrency(rodTotal), 17, 'normal', 17, 24);
+  if (orderTotal > 0) addRow('ค่าสินค้าเพิ่มเติม', formatCurrency(orderTotal), 17, 'normal', 17, 24);
+  if (fishTotal > 0) addRow('ค่าปลาชั่งออก', formatCurrency(fishTotal), 17, 'normal', 17, 24);
+  if (discount > 0) addRow('ส่วนลด', `-${formatCurrency(discount)}`, 17, 'normal', 17, 24);
   y += 4;
   addRow('ยอดสุทธิ', formatCurrency(grandTotal), 24, 'bold', 28, 36);
   if (hasSplit && Number(bill.alreadyPaidAmount) > 0) {
-    addRow('ชำระแล้วระหว่างวัน', formatCurrency(bill.alreadyPaidAmount), 16, 'bold', 16, 22);
-    addRow('ชำระตอนปิดบิล', formatCurrency(bill.paidAtCheckout), 17, 'bold', 17, 24);
+    addRow('ชำระแล้วระหว่างวัน', formatCurrency(bill.alreadyPaidAmount), 16, 'normal', 16, 22);
+    addRow('ชำระตอนปิดบิล', formatCurrency(bill.paidAtCheckout), 17, 'normal', 17, 24);
   }
   addDash();
 
   // 7) Payment
-  addRow('ช่องทางชำระ', paymentMethodLabel(bill.paymentMethod || 'cash'), 17, 'bold', 17, 24);
+  addRow('ช่องทางชำระ', paymentMethodLabel(bill.paymentMethod || 'cash'), 17, 'normal', 17, 24);
   if (isCash) {
-    addRow('รับเงินสด', formatCurrency(bill.cashReceived || 0), 17, 'bold', 17, 24);
-    addRow('เงินทอน', formatCurrency(bill.change || 0), 19, 'bold', 20, 27);
+    addRow('รับเงินสด', formatCurrency(bill.cashReceived || 0), 17, 'normal', 17, 24);
+    addRow('เงินทอน', formatCurrency(bill.change || 0), 18, 'normal', 19, 26);
   }
   y += 10;
-  addCenterText('ขอบคุณที่ใช้บริการครับ', 17, 'bold', 26);
+  addCenterText('ขอบคุณที่ใช้บริการครับ', 17, 'normal', 26);
   y += 14;
 
   const canvas = document.createElement('canvas');
