@@ -557,36 +557,38 @@ function canvasToEscPosRasterBase64_(canvas) {
   const ctx = canvas.getContext('2d');
   const imgData = ctx.getImageData(0, 0, width, height).data;
 
-  // Header: ESC @ (init), GS v 0 m xL xH yL yH (raster bit image)
-  const header = [
-    0x1b, 0x40,
-    0x1d, 0x76, 0x30, 0x00,
-    widthBytes & 0xff, (widthBytes >> 8) & 0xff,
-    height & 0xff, (height >> 8) & 0xff
-  ];
-  // Feed 4 lines for manual tear bar on 58mm thermal printers
-  const footer = [0x1b, 0x64, 0x04];
-  const bytes = new Uint8Array(header.length + widthBytes * height + footer.length);
-  bytes.set(header, 0);
+  // Split into small 32px-tall GS v 0 strips so 58mm BT printers with small buffers never drop the job
+  const stripH = 32;
+  const parts = [];
+  parts.push(0x1b, 0x40); // ESC @ init
 
-  let offset = header.length;
-  for (let y = 0; y < height; y++) {
-    for (let xByte = 0; xByte < widthBytes; xByte++) {
-      let b = 0;
-      for (let bit = 0; bit < 8; bit++) {
-        const x = xByte * 8 + bit;
-        if (x < width) {
-          const idx = (y * width + x) * 4;
-          const a = imgData[idx + 3];
-          const lum = a < 128 ? 255 : (0.299 * imgData[idx] + 0.587 * imgData[idx + 1] + 0.114 * imgData[idx + 2]);
-          if (lum < 185) b |= (1 << (7 - bit));
+  for (let yStart = 0; yStart < height; yStart += stripH) {
+    const h = Math.min(stripH, height - yStart);
+    parts.push(
+      0x1d, 0x76, 0x30, 0x00,
+      widthBytes & 0xff, (widthBytes >> 8) & 0xff,
+      h & 0xff, (h >> 8) & 0xff
+    );
+    for (let y = yStart; y < yStart + h; y++) {
+      for (let xByte = 0; xByte < widthBytes; xByte++) {
+        let b = 0;
+        for (let bit = 0; bit < 8; bit++) {
+          const x = xByte * 8 + bit;
+          if (x < width) {
+            const idx = (y * width + x) * 4;
+            const a = imgData[idx + 3];
+            const lum = a < 128 ? 255 : (0.299 * imgData[idx] + 0.587 * imgData[idx + 1] + 0.114 * imgData[idx + 2]);
+            if (lum < 185) b |= (1 << (7 - bit));
+          }
         }
+        parts.push(b);
       }
-      bytes[offset++] = b;
     }
   }
-  bytes.set(footer, offset);
+  // Feed 4 lines for manual tear bar on 58mm thermal printers
+  parts.push(0x1b, 0x64, 0x04);
 
+  const bytes = new Uint8Array(parts);
   let binary = '';
   const chunk = 0x8000;
   for (let i = 0; i < bytes.length; i += chunk) {
@@ -661,19 +663,6 @@ async function ensureReceiptImageOnDrive(bill) {
   return '';
 }
 
-function triggerAutoPrintIfEnabled(paidBill) {
-  if (!paidBill || !isAutoPrintThermalEnabled()) return;
-  const pbdModal = document.getElementById('modal-paid-bill-detail');
-  if (!pbdModal || pbdModal.classList.contains('hidden') || String(currentPaidBillDetailId) !== String(paidBill.id)) {
-    if (typeof openPaidBillDetailModal === 'function') openPaidBillDetailModal(paidBill.id);
-  }
-  if (isAndroidDevice()) {
-    printThermalBillViaRawBT(paidBill);
-  } else if (typeof printReceiptModal === 'function') {
-    setTimeout(() => printReceiptModal(), 250);
-  }
-}
-
 async function confirmCheckout() {
   const idx = (appState.activeBills || []).findIndex((b) => b.id === checkoutBillId);
   if (idx === -1) return;
@@ -736,7 +725,13 @@ async function confirmCheckout() {
   renderBillsList();
   showToast(`ปิดบิล #${paid.billNo} เรียบร้อย`);
   openPaidBillDetailModal(paid.id);
-  triggerAutoPrintIfEnabled(paid);
+  if (isAutoPrintThermalEnabled()) {
+    if (isAndroidDevice()) {
+      printThermalBillViaRawBT(paid);
+    } else if (typeof printReceiptModal === 'function') {
+      setTimeout(() => printReceiptModal(), 250);
+    }
+  }
   ensureReceiptImageOnDrive(paid).then((rUrl) => {
     if (rUrl) saveState();
   });
