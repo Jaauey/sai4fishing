@@ -598,26 +598,217 @@ function canvasToEscPosRasterBase64_(canvas) {
 }
 
 async function generateThermal58mmCanvas_(bill) {
-  const dataUrl = await generateReceiptImageDataUrl(bill);
-  if (!dataUrl || !dataUrl.startsWith('data:image/')) return null;
-  const img = await new Promise((resolve) => {
-    const el = new Image();
-    el.onload = () => resolve(el);
-    el.onerror = () => resolve(null);
-    el.src = dataUrl;
-  });
-  if (!img || !img.width || !img.height) return null;
+  if (!bill) return null;
+  const rods = Array.isArray(bill.rods) ? bill.rods : [];
+  const fishOnlyRodCount = Math.max(0, Number(bill.fishOnlyRodCount) || 0);
+  const orders = Array.isArray(bill.orders) ? bill.orders : [];
+  const rodTotal = bill.rodTotal != null ? Number(bill.rodTotal) : round2(rods.reduce((s, r) => s + (Number(r.price) || 0) * (Number(r.qty) || 0), 0));
+  const orderTotal = bill.orderTotal != null ? Number(bill.orderTotal) : round2(orders.reduce((s, o) => s + (Number(o.price) || 0) * (Number(o.qty) || 0), 0));
+  const fishKg = Math.max(0, Number(bill.fishWeightKg) || 0);
+  const fishTotal = Number(bill.fishTotal) || 0;
+  const discount = Math.max(0, Number(bill.discount) || 0);
+  const grandTotal = Number(bill.grandTotal) || 0;
+  const hasSplit = bill.paidAtCheckout != null;
+  const isCash = bill.paymentMethod === 'cash';
+  const hasFish = fishKg > 0 || fishTotal > 0;
+  const rodsDisplayCount = rods.length + (fishOnlyRodCount > 0 ? 1 : 0);
 
-  const targetW = 384; // 58mm thermal head width @ 203 dpi
-  const targetH = Math.max(1, Math.round((img.height * targetW) / img.width));
+  const W = 384; // 58mm thermal head width @ 203 dpi
+  const pad = 8;
+  const fontSans = "'Noto Sans Thai', 'Inter', sans-serif";
+  const pondName = String(appState?.settings?.pondName || 'บ่อตกปลาสาย 4 ฟิชชิ่ง');
+  const logoImg = await loadReceiptLogoImage();
+
+  const wrapLine_ = (ctx, text, maxW) => {
+    const str = String(text || '');
+    if (!str) return [''];
+    if (ctx.measureText(str).width <= maxW) return [str];
+    const out = [];
+    let cur = '';
+    for (let i = 0; i < str.length; i++) {
+      const ch = str[i];
+      if (cur && ctx.measureText(cur + ch).width > maxW) {
+        out.push(cur);
+        cur = ch;
+      } else {
+        cur += ch;
+      }
+    }
+    if (cur) out.push(cur);
+    return out;
+  };
+
+  // Pre-measure height with a temporary canvas
+  const measureCanvas = document.createElement('canvas');
+  measureCanvas.width = W;
+  measureCanvas.height = 100;
+  const mctx = measureCanvas.getContext('2d');
+  if (!mctx) return null;
+
+  const drawOps = [];
+  let y = 10;
+
+  const addDash = () => {
+    y += 8;
+    const yy = y;
+    drawOps.push((ctx) => {
+      ctx.save();
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(pad, yy);
+      ctx.lineTo(W - pad, yy);
+      ctx.stroke();
+      ctx.restore();
+    });
+    y += 10;
+  };
+
+  const addCenterText = (text, size, weight = 'bold', lineH = null) => {
+    const lh = lineH || Math.round(size * 1.32);
+    const yy = y + size;
+    drawOps.push((ctx) => {
+      ctx.fillStyle = '#000000';
+      ctx.font = `${weight} ${size}px ${fontSans}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(String(text || ''), W / 2, yy);
+    });
+    y += lh;
+  };
+
+  const addLeftText = (text, size, weight = 'bold', lineH = null) => {
+    mctx.font = `${weight} ${size}px ${fontSans}`;
+    const lines = wrapLine_(mctx, text, W - pad * 2);
+    const lh = lineH || Math.round(size * 1.32);
+    lines.forEach((ln) => {
+      const yy = y + size;
+      drawOps.push((ctx) => {
+        ctx.fillStyle = '#000000';
+        ctx.font = `${weight} ${size}px ${fontSans}`;
+        ctx.textAlign = 'left';
+        ctx.fillText(ln, pad, yy);
+      });
+      y += lh;
+    });
+  };
+
+  const addRow = (leftText, rightText, size = 17, weight = 'bold', rightSize = null, lineH = null) => {
+    const rSz = rightSize || size;
+    const rStr = String(rightText || '');
+    mctx.font = `${weight} ${rSz}px ${fontSans}`;
+    const rightW = mctx.measureText(rStr).width;
+    const leftMaxW = Math.max(80, W - pad * 2 - rightW - 10);
+    mctx.font = `${weight} ${size}px ${fontSans}`;
+    const lines = wrapLine_(mctx, leftText, leftMaxW);
+    const lh = lineH || Math.round(Math.max(size, rSz) * 1.36);
+    lines.forEach((ln, idx) => {
+      const yy = y + Math.max(size, rSz);
+      drawOps.push((ctx) => {
+        ctx.fillStyle = '#000000';
+        ctx.font = `${weight} ${size}px ${fontSans}`;
+        ctx.textAlign = 'left';
+        ctx.fillText(ln, pad, yy);
+        if (idx === 0 && rStr) {
+          ctx.font = `${weight} ${rSz}px ${fontSans}`;
+          ctx.textAlign = 'right';
+          ctx.fillText(rStr, W - pad, yy);
+        }
+      });
+      y += lh;
+    });
+  };
+
+  // 1) Logo + Header
+  if (logoImg) {
+    const logoSize = 84;
+    const aspect = logoImg.width && logoImg.height ? logoImg.width / logoImg.height : 1;
+    const lw = aspect >= 1 ? logoSize : logoSize * aspect;
+    const lh = aspect >= 1 ? logoSize / aspect : logoSize;
+    const ly = y;
+    drawOps.push((ctx) => {
+      ctx.drawImage(logoImg, (W - lw) / 2, ly + (logoSize - lh) / 2, lw, lh);
+    });
+    y += logoSize + 4;
+  }
+  addCenterText(pondName, 24, 'bold', 32);
+  addCenterText('ใบเสร็จรับเงิน', 18, 'bold', 24);
+  addDash();
+
+  // 2) Bill Meta
+  const typeLabel = bill.billType === 'quick_sale' ? 'ไม่เปิดบิล/ขายหน้าร้าน' : (bill.billType === 'fish_only' ? 'ซื้อปลาอย่างเดียว' : 'บิลตกปลา');
+  addRow(`#${bill.billNo || '-'}`, typeLabel, 19, 'bold', 16, 26);
+  addLeftText(bill.customerName || '-', 20, 'bold', 26);
+  if (bill.spot) addLeftText(`ซุ้ม/จุด: ${bill.spot}`, 16, 'bold', 22);
+  if (bill.ticketNumbers && bill.ticketNumbers.length) {
+    addLeftText(`เลขตั๋ว: ${bill.ticketNumbers.join(', ')}`, 16, 'bold', 22);
+  }
+  const paidDateStr = bill.paidAt ? `${toLocalDateStr(bill.paidAt)} ${formatTimeTH(bill.paidAt)} น.` : '';
+  if (paidDateStr) addLeftText(`ชำระ: ${paidDateStr}`, 16, 'bold', 22);
+  addDash();
+
+  // 3) Rods
+  if (rodsDisplayCount > 0) {
+    addLeftText('รายการคันเบ็ด', 18, 'bold', 25);
+    rods.forEach((r) => {
+      const qty = Number(r.qty) || 0;
+      const amt = round2((Number(r.price) || 0) * qty);
+      addRow(`${r.name || 'คันเบ็ด'} x${qty}`, formatCurrency(amt), 17, 'bold', 17, 25);
+    });
+    if (fishOnlyRodCount > 0) {
+      addRow(`สิทธิ์ปลาฟรี x${fishOnlyRodCount} คัน`, '฿0', 17, 'bold', 17, 25);
+    }
+    addDash();
+  }
+
+  // 4) Orders
+  if (orders.length > 0) {
+    addLeftText('สินค้าเพิ่มเติม', 18, 'bold', 25);
+    orders.forEach((o) => {
+      const qty = Number(o.qty) || 0;
+      const amt = round2((Number(o.price) || 0) * qty);
+      addRow(`${o.name || 'สินค้า'} x${qty}`, formatCurrency(amt), 17, 'bold', 17, 25);
+    });
+    addDash();
+  }
+
+  // 5) Fish
+  if (hasFish) {
+    addRow(`ปลาชั่งออก (${fishKg.toFixed(2)} กก.)`, formatCurrency(fishTotal), 17, 'bold', 17, 25);
+    addDash();
+  }
+
+  // 6) Totals
+  if (rodTotal > 0) addRow('ค่าคันเบ็ด', formatCurrency(rodTotal), 17, 'bold', 17, 24);
+  if (orderTotal > 0) addRow('ค่าสินค้าเพิ่มเติม', formatCurrency(orderTotal), 17, 'bold', 17, 24);
+  if (fishTotal > 0) addRow('ค่าปลาชั่งออก', formatCurrency(fishTotal), 17, 'bold', 17, 24);
+  if (discount > 0) addRow('ส่วนลด', `-${formatCurrency(discount)}`, 17, 'bold', 17, 24);
+  y += 4;
+  addRow('ยอดสุทธิ', formatCurrency(grandTotal), 24, 'bold', 28, 36);
+  if (hasSplit && Number(bill.alreadyPaidAmount) > 0) {
+    addRow('ชำระแล้วระหว่างวัน', formatCurrency(bill.alreadyPaidAmount), 16, 'bold', 16, 22);
+    addRow('ชำระตอนปิดบิล', formatCurrency(bill.paidAtCheckout), 17, 'bold', 17, 24);
+  }
+  addDash();
+
+  // 7) Payment
+  addRow('ช่องทางชำระ', paymentMethodLabel(bill.paymentMethod || 'cash'), 17, 'bold', 17, 24);
+  if (isCash) {
+    addRow('รับเงินสด', formatCurrency(bill.cashReceived || 0), 17, 'bold', 17, 24);
+    addRow('เงินทอน', formatCurrency(bill.change || 0), 19, 'bold', 20, 27);
+  }
+  y += 10;
+  addCenterText('ขอบคุณที่ใช้บริการครับ', 17, 'bold', 26);
+  y += 14;
+
   const canvas = document.createElement('canvas');
-  canvas.width = targetW;
-  canvas.height = targetH;
+  canvas.width = W;
+  canvas.height = Math.max(120, y);
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
   ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, targetW, targetH);
-  ctx.drawImage(img, 0, 0, targetW, targetH);
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  drawOps.forEach((fn) => fn(ctx));
   return canvas;
 }
 
