@@ -1,3 +1,1636 @@
+<<<<<<< HEAD
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ระบบลงทะเบียนและคิดเงิน บ่อตกปลาสาย 4 ฟิชชิ่ง POS</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Thai:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="assets/js/tailwind-config.js"></script>
+  <link rel="stylesheet" href="assets/css/styles.css" />
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
+  <!-- แถบส่วนหัว (Header) -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 no-print">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2.5">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-12 h-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center overflow-hidden shadow-sm shrink-0 p-0.5"><img src="assets/images/logo.jpg" alt="โลโก้ บ่อตกปลาสาย 4 ฟิชชิ่ง" class="w-full h-full object-contain" /></div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 id="header-pond-name" class="text-base sm:text-lg font-extrabold text-slate-900 truncate">บ่อตกปลาสาย 4 ฟิชชิ่ง</h1>
+            <span id="live-clock" class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-bold tabular-nums">--:--</span>
+          </div>
+          <p class="text-[11px] text-slate-500 truncate">ลงทะเบียนคันเบ็ด • สั่งของเพิ่ม • ปลาชั่งกิโลออก • ปิดบ่อส่ง Google Sheet</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 flex-wrap">
+        <button type="button" onclick="openClosePondModal()" class="min-h-[42px] px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold shadow-sm cursor-pointer transition flex items-center gap-1.5">
+          <span>📋</span><span>ปิดบ่อตกปลา</span>
+        </button>
+        <button type="button" onclick="openWalkinProductModal('instant')" class="min-h-[42px] px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow-sm cursor-pointer transition flex items-center gap-1.5">
+          <span>🛒</span><span>สินค้าไม่ระบุบิล</span>
+        </button>
+        <button type="button" onclick="openNewBillModal()" class="min-h-[42px] px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold shadow-sm cursor-pointer transition flex items-center gap-1.5">
+          <span>+</span><span>เปิดบิลใหม่</span>
+        </button>
+        <button type="button" onclick="openWeighFishModal()" class="min-h-[42px] px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold shadow-sm cursor-pointer transition flex items-center gap-1.5">
+          <span>⚖️</span><span>ชั่งปลาออก</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- แถบนำทางหลัก (Tabs) -->
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 pb-2.5 flex items-center gap-1.5 overflow-x-auto">
+      <button type="button" data-tab="bills" onclick="switchTab('bills')" class="nav-tab px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition flex items-center gap-1.5">
+        <span>บิลที่เปิดอยู่</span>
+        <span id="badge-active-bills" class="px-1.5 py-0.2 rounded-full bg-brand-100 text-brand-800 text-[11px] font-extrabold tabular-nums">0</span>
+      </button>
+      <button type="button" data-tab="history" onclick="switchTab('history')" class="nav-tab px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition flex items-center gap-1.5">
+        <span>ประวัติ & สรุปยอด</span>
+        <span id="badge-paid-bills" class="px-1.5 py-0.2 rounded-full bg-slate-200 text-slate-700 text-[11px] font-extrabold tabular-nums">0</span>
+      </button>
+      <button type="button" data-tab="expenses" onclick="switchTab('expenses')" class="nav-tab px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition flex items-center gap-1.5">
+        <span>รายจ่าย & เติมสต๊อก</span>
+        <span id="badge-pending-expenses" class="px-1.5 py-0.2 rounded-full bg-rose-100 text-rose-700 text-[11px] font-extrabold tabular-nums">0</span>
+      </button>
+      <button type="button" data-tab="catalog" onclick="switchTab('catalog')" class="nav-tab px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition">
+        <span>สินค้า & ราคาคันเบ็ด</span>
+      </button>
+      <button type="button" data-tab="activities" onclick="switchTab('activities')" class="nav-tab px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition flex items-center gap-1.5">
+        <span>🎁 กิจกรรม</span>
+      </button>
+      <button type="button" data-tab="report" onclick="switchTab('report')" class="nav-tab px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition flex items-center gap-1.5">
+        <span>📊 รายงานต้นทุน&amp;กำไร</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- แถบ KPI สรุปภาพรวม -->
+  <section class="max-w-7xl w-full mx-auto px-3 sm:px-6 pt-4 no-print">
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+      <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+        <p class="text-[11px] font-semibold text-slate-500">บิลเปิดอยู่ / คันเบ็ดรวม</p>
+        <div class="flex items-baseline justify-between mt-1">
+          <span id="kpi-active-bills" class="text-xl sm:text-2xl font-extrabold text-slate-900 tabular-nums">0</span>
+          <span id="kpi-active-rods" class="text-xs font-bold text-brand-700 tabular-nums">0 คัน</span>
+        </div>
+      </div>
+      <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+        <p class="text-[11px] font-semibold text-slate-500">ยอดค้างชำระในบิลเปิด</p>
+        <p id="kpi-open-total" class="text-xl sm:text-2xl font-extrabold text-amber-600 tabular-nums mt-1">฿0</p>
+      </div>
+      <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+        <p class="text-[11px] font-semibold text-slate-500">รายรับวันนี้ (ปิดบิลแล้ว)</p>
+        <p id="kpi-today-sales" class="text-xl sm:text-2xl font-extrabold text-emerald-600 tabular-nums mt-1">฿0</p>
+      </div>
+      <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+        <p class="text-[11px] font-semibold text-slate-500">กำไรจริงประจำวัน (หักทุน+รายจ่ายประจำวัน)</p>
+        <p id="kpi-today-net" class="text-xl sm:text-2xl font-extrabold text-slate-900 tabular-nums mt-1">฿0</p>
+        <p id="kpi-today-nonop-note" class="text-[10px] font-medium text-slate-400 tabular-nums mt-0.5 truncate"></p>
+      </div>
+    </div>
+    <div class="mt-1.5 flex items-center justify-end gap-2 px-1">
+      <span id="kpi-sheet-sync-status" class="text-[11px] font-medium text-slate-500">KPI: ข้อมูลในเครื่อง</span>
+      <button type="button" onclick="loadTodayKpiFromSheet(true)" class="text-[11px] font-bold text-brand-700 hover:text-brand-800 underline underline-offset-2 cursor-pointer transition">รีเฟรชจากชีท</button>
+    </div>
+  </section>
+
+  <!-- พื้นที่เนื้อหาหลัก -->
+  <main class="max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 flex-1">
+    <!-- แท็บ 1: บิลที่เปิดอยู่ -->
+    <section id="tab-bills" class="tab-panel space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2.5 bg-white rounded-2xl border border-slate-200 p-3.5">
+        <div class="flex items-center gap-2 overflow-x-auto">
+          <button type="button" data-bfilter="all" onclick="setBillFilter('all')" class="bill-filter-btn min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap cursor-pointer transition bg-slate-900 text-white">ทั้งหมด</button>
+          <button type="button" data-bfilter="open" onclick="setBillFilter('open')" class="bill-filter-btn min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap cursor-pointer transition bg-slate-100 text-slate-700">บิลที่เปิดอยู่</button>
+          <button type="button" data-bfilter="closed" onclick="setBillFilter('closed')" class="bill-filter-btn min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap cursor-pointer transition bg-slate-100 text-slate-700">บิลที่ปิดแล้ว</button>
+          <button type="button" data-bfilter="walkin" onclick="setBillFilter('walkin')" class="bill-filter-btn min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap cursor-pointer transition bg-slate-100 text-slate-700">ไม่ระบุบิล</button>
+          <button type="button" data-bfilter="unassigned" onclick="setBillFilter('unassigned')" class="bill-filter-btn min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap cursor-pointer transition bg-slate-100 text-slate-700">รอระบุบิล <span id="badge-unassigned-bills">0</span></button>
+          <button type="button" data-bfilter="cancelled" onclick="setBillFilter('cancelled')" class="bill-filter-btn min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap cursor-pointer transition bg-slate-100 text-slate-700">ยกเลิก</button>
+        </div>
+        <input id="bill-search-input" type="text" oninput="renderBillsList()" placeholder="ค้นหาเลขบิล / ชื่อลูกค้า / ซุ้ม..." class="w-full sm:w-72 min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500" />
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <div id="bills-list-col" class="lg:col-span-4 space-y-2.5">
+          <div id="bills-list-container" class="space-y-2.5"></div>
+        </div>
+        <div class="lg:col-span-8 space-y-3">
+          <button id="mobile-back-to-list-btn" type="button" onclick="backToBillsListMobile()" class="hidden lg:hidden min-h-[42px] px-4 py-2 rounded-xl bg-white border border-slate-300 text-sm font-bold text-slate-800 cursor-pointer">← กลับไปหน้ารายการบิล</button>
+          <div id="bill-detail-container"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- แท็บ 2: ประวัติ & สรุปยอด -->
+    <section id="tab-history" class="tab-panel hidden space-y-4">
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2.5 flex-1">
+          <input id="history-date-filter" type="date" onchange="renderHistory()" class="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold" />
+          <select id="history-payment-filter" onchange="renderHistory()" class="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold">
+            <option value="all">ทุกช่องทางชำระ</option>
+            <option value="cash">เงินสด</option>
+            <option value="transfer">โอนเงิน / QR</option>
+            <option value="other">อื่นๆ</option>
+          </select>
+          <input id="history-search-input" type="text" oninput="renderHistory()" placeholder="ค้นหาเลขบิลหรือชื่อ..." class="min-h-[44px] flex-1 min-w-[180px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
+          <button type="button" onclick="clearHistoryFilters()" class="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-sm font-bold text-slate-800 cursor-pointer transition">ล้างตัวกรอง</button>
+          <button type="button" id="history-load-sheet-btn" onclick="loadHistoryFromSheet()" class="min-h-[44px] px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold shadow-sm cursor-pointer transition">☁️ ดึงย้อนหลังจาก Sheet</button>
+        </div>
+        <button type="button" onclick="openClosePondModal()" class="w-full sm:w-auto min-h-[46px] px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold shadow-sm cursor-pointer transition">📋 ปิดบ่อตกปลา & ส่ง Sheet</button>
+      </div>
+
+      <div id="history-sheet-banner" class="hidden rounded-2xl bg-sky-50 border border-sky-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+        <p id="history-sheet-banner-text" class="text-sm font-bold text-sky-900">กำลังแสดงข้อมูลย้อนหลังจาก Google Sheet</p>
+        <button type="button" onclick="clearSheetHistoryView()" class="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-white hover:bg-sky-100 border border-sky-300 text-xs font-bold text-sky-800 cursor-pointer">กลับไปดูข้อมูลในแอป</button>
+      </div>
+
+      <div id="history-sheet-kpi" class="hidden"></div>
+      <div id="history-summary-cards" class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2.5"></div>
+      <div id="history-bills-list" class="space-y-2.5"></div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <h3 class="text-sm font-extrabold text-slate-900">ประวัติการปิดบ่อตกปลา (ส่งเข้า Google Sheet)</h3>
+          <button type="button" id="btn-clear-close-pond-history" onclick="clearClosePondHistory()" class="min-h-[36px] px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold cursor-pointer transition">เคลียร์ประวัติ</button>
+        </div>
+        <div id="close-pond-history-list" class="space-y-2 text-xs text-slate-600"></div>
+      </div>
+    </section>
+
+    <!-- แท็บ 3: รายจ่าย & เติมสต๊อก -->
+    <section id="tab-expenses" class="tab-panel hidden space-y-4">
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
+        <div>
+          <h2 class="text-lg sm:text-xl font-extrabold text-slate-900">รายจ่าย & เติมสต๊อก</h2>
+          <p class="text-sm text-slate-600 mt-0.5">บันทึกการซื้อของเข้าร้าน พร้อมอัปโหลด/ถ่ายภาพบิลเก็บใน Google Drive & Google Sheet</p>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <button type="button" onclick="openExpenseModal()" class="min-h-[48px] px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold shadow-sm cursor-pointer transition flex items-center justify-center gap-2">+ บันทึกรายจ่ายใหม่</button>
+          <button type="button" onclick="syncAllPendingExpenses()" class="min-h-[48px] px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold shadow-sm cursor-pointer transition flex items-center justify-center gap-2">🔄 ซิงก์รายการรอส่ง</button>
+          <button type="button" onclick="openExpenseCategoryManagerModal()" class="min-h-[48px] px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 text-sm font-bold cursor-pointer transition flex items-center justify-center gap-2">🗂️ จัดการหมวดหมู่</button>
+          <button type="button" onclick="downloadExpensesCsv()" class="min-h-[48px] px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 text-sm font-bold cursor-pointer transition flex items-center justify-center gap-2">📥 ดาวน์โหลด CSV</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div class="bg-white rounded-2xl border border-slate-200 p-4">
+          <p class="text-xs text-slate-500">รายจ่ายวันนี้</p>
+          <p id="exp-today-total" class="text-2xl font-extrabold text-rose-600 tabular-nums mt-1">฿0</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4">
+          <p class="text-xs text-slate-500">รายจ่ายทั้งหมดที่บันทึกแล้วในวันนี้</p>
+          <p id="exp-filtered-total" class="text-2xl font-extrabold text-slate-900 tabular-nums mt-1">฿0</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4">
+          <p class="text-xs text-slate-500">รอซิงก์เข้า Google Sheet</p>
+          <p id="exp-pending-count" class="text-2xl font-extrabold text-amber-600 tabular-nums mt-1">0 รายการ</p>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 p-3.5 flex flex-wrap gap-2.5">
+        <select id="exp-category-filter" onchange="renderExpenses()" class="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold">
+          <option value="all">ทุกหมวดหมู่</option>
+          <option value="เติมสต๊อกเหยื่อ/อาหาร">เติมสต๊อกเหยื่อ/อาหาร</option>
+          <option value="เครื่องดื่ม/ของชำ">เครื่องดื่ม/ของชำ</option>
+          <option value="ปล่อยปลา/พันธุ์ปลา">ปล่อยปลา/พันธุ์ปลา</option>
+          <option value="ค่าน้ำ/ค่าไฟ/ซ่อมบำรุง">ค่าน้ำ/ค่าไฟ/ซ่อมบำรุง</option>
+          <option value="รางวัล/กิจกรรม/แจกฟรี">รางวัล/กิจกรรม/แจกฟรี</option>
+          <option value="อื่นๆ">อื่นๆ</option>
+        </select>
+        <input id="exp-search-input" type="text" oninput="renderExpenses()" placeholder="ค้นหารายการ / ร้านค้า / หมายเหตุ..." class="flex-1 min-w-[200px] min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
+        <button type="button" id="btn-clear-synced-expenses" onclick="clearSyncedExpenses()" class="min-h-[44px] px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-sm font-bold cursor-pointer transition shrink-0">เคลียร์ประวัติที่ซิงก์แล้ว</button>
+      </div>
+
+      <div id="expenses-list" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+
+      <!-- ตารางสต๊อกสินค้า (รูปแบบอ้างอิงจากตาราง บ่อตกปลา สาย4 ฟิชชิ่ง) -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 class="text-base sm:text-lg font-extrabold text-slate-900">📦 ตารางสต๊อกสินค้า (บ่อตกปลา สาย4 ฟิชชิ่ง)</h3>
+            <p id="stock-sync-status" class="text-xs text-slate-500 mt-0.5">ซิงก์เรียลไทม์ผ่านไฟล์ JSON บน Google Drive • บันทึกตารางสรุปเข้าชีท "สต๊อกสินค้า" อัตโนมัติทุกครั้งที่กดปิดบ่อ</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" onclick="openRestockModal()" class="min-h-[42px] px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs sm:text-sm font-bold cursor-pointer transition">+ เติมสต๊อก</button>
+            <button type="button" onclick="loadStateFromDrive(true)" class="min-h-[42px] px-3.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-xs sm:text-sm font-bold cursor-pointer transition">📥 ดึงจาก Drive</button>
+            <button type="button" onclick="syncStateToDrive(true)" class="min-h-[42px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold cursor-pointer transition">☁️ บันทึกลง Drive</button>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <input id="stock-date-filter" type="date" onchange="renderStockTable()" class="min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold" />
+          <select id="stock-category-filter" onchange="renderStockTable()" class="min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold">
+            <option value="all">ทุกหมวดหมู่</option>
+          </select>
+          <input id="stock-search-input" type="text" oninput="renderStockTable()" placeholder="ค้นหาชื่อสินค้าในสต๊อก..." class="flex-1 min-w-[180px] min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm" />
+          <button type="button" id="stock-load-sheet-btn" onclick="loadStockHistoryFromSheet()" class="min-h-[42px] px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs sm:text-sm font-bold shadow-sm cursor-pointer transition">☁️ ดึงย้อนหลังจาก Sheet</button>
+        </div>
+        <div id="stock-sheet-banner" class="hidden rounded-2xl bg-sky-50 border border-sky-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+          <p id="stock-sheet-banner-text" class="text-sm font-bold text-sky-900">กำลังแสดงข้อมูลสต๊อกย้อนหลังจาก Google Sheet</p>
+          <button type="button" onclick="clearStockSheetHistoryView()" class="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-white hover:bg-sky-100 border border-sky-300 text-xs font-bold text-sky-800 cursor-pointer">กลับไปดูข้อมูลในแอป</button>
+        </div>
+        <div class="overflow-x-auto rounded-xl border border-slate-200">
+          <table class="w-full min-w-[980px] text-xs border-collapse">
+            <thead>
+              <tr class="bg-[#14532d] text-white text-center">
+                <th class="px-2.5 py-2.5 font-bold text-left border-r border-emerald-900/40">รายการสินค้า</th>
+                <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">หน่วย</th>
+                <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">ยอดยกมา</th>
+                <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">ยอดสั่งซื้อ</th>
+                <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">ยอดขาย</th>
+                <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40 bg-fuchsia-900/40">แจกรางวัล</th>
+                <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">ยอดคงเหลือ</th>
+                <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">ราคาทุนต่อหน่วย</th>
+                <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">ราคาขายต่อหน่วย</th>
+                <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">กำไรต่อหน่วย</th>
+                <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">มูลค่ายอดขาย</th>
+                <th class="px-2 py-2.5 font-bold border-r border-emerald-900/40">มูลค่าต้นทุน</th>
+                <th class="px-2 py-2.5 font-bold">มูลค่ากำไร</th>
+              </tr>
+            </thead>
+            <tbody id="stock-table-body" class="divide-y divide-slate-200"></tbody>
+            <tfoot id="stock-table-foot" class="bg-slate-100 font-extrabold text-slate-900"></tfoot>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- แท็บ 4: สินค้า & ราคาคันเบ็ด -->
+    <section id="tab-catalog" class="tab-panel hidden space-y-4">
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 class="text-lg sm:text-xl font-extrabold text-slate-900">สินค้า & ราคาคันเบ็ด</h2>
+            <p id="catalog-fish-rule-text" class="text-sm text-slate-600 mt-0.5">ปลาชั่งกิโลออก 70 บาท/กก. • ฟรี 1 กก./คัน</p>
+          </div>
+          <span id="drive-sync-status" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-600 whitespace-nowrap">Drive: ยังไม่ได้เชื่อม</span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <button type="button" onclick="syncStateToDrive(true)" class="min-h-[48px] px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold cursor-pointer shadow-sm transition flex items-center justify-center gap-2">
+            <span>☁️</span><span>บันทึกข้อมูลขึ้น Drive</span>
+          </button>
+          <button type="button" onclick="loadStateFromDrive(true)" class="min-h-[48px] px-4 py-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-sm font-bold cursor-pointer transition flex items-center justify-center gap-2">
+            <span>🔄</span><span>ดึงข้อมูลล่าสุดจาก Drive</span>
+          </button>
+          <button type="button" onclick="openSettingsModal()" class="min-h-[48px] px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 text-sm font-bold cursor-pointer transition flex items-center justify-center gap-2">
+            <span>⚙️</span><span>ตั้งค่าร้าน & ปลาชั่งออก</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="text-base sm:text-lg font-extrabold text-slate-900">ประเภทคันเบ็ด</h3>
+            <p class="text-xs text-slate-500">กด "แก้ไข" เพื่อเปลี่ยนราคา หรือ "+ เพิ่มประเภทคันเบ็ด" เพื่อเพิ่มรายการใหม่</p>
+          </div>
+          <button type="button" onclick="openRodTypeModal()" class="min-h-[46px] px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold cursor-pointer shadow-sm transition">+ เพิ่มประเภทคันเบ็ด</button>
+        </div>
+        <div id="rod-types-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="text-base sm:text-lg font-extrabold text-slate-900">รายการสินค้า</h3>
+            <p class="text-xs text-slate-500">เลือกหมวดหมู่ด้านล่างเพื่อกรอง หรือกดปุ่มเพื่อเพิ่มสินค้าและจัดการหมวดหมู่</p>
+          </div>
+          <div class="flex flex-wrap gap-2 w-full sm:w-auto">
+            <button type="button" onclick="openCategoryManagerModal()" class="flex-1 sm:flex-none min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-sm font-bold text-slate-800 cursor-pointer transition">🗂️ จัดการหมวดหมู่</button>
+            <button type="button" onclick="openProductModal()" class="flex-1 sm:flex-none min-h-[46px] px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold cursor-pointer shadow-sm transition">+ เพิ่มสินค้าใหม่</button>
+          </div>
+        </div>
+        <div id="catalog-category-pills" class="flex items-center gap-2 flex-wrap pt-1"></div>
+        <div id="products-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5"></div>
+      </div>
+
+
+    </section>
+
+    <!-- แท็บ 5: กิจกรรม & แจกรางวัล -->
+    <section id="tab-activities" class="tab-panel hidden space-y-4">
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base sm:text-lg font-extrabold text-slate-900">🎁 กิจกรรม & ออกบิลแจกของรางวัล</h2>
+          <p class="text-xs text-slate-500">ออกใบเสร็จแยกต่อรอบ (ACT-...) • ระบุเลขตั๋ว 00–99 • รับซ้ำได้หลายรอบพร้อมนับรอบอัตโนมัติ</p>
+        </div>
+        <button type="button" onclick="openActivityBillModal()" class="min-h-[44px] px-4 py-2 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-700 text-white text-sm font-extrabold cursor-pointer transition shadow-sm shrink-0">+ ออกบิลกิจกรรมใหม่</button>
+      </div>
+
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3">
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5">
+          <p class="text-[11px] font-semibold text-slate-500">รายการแจกวันนี้</p>
+          <p id="act-kpi-count" class="text-xl font-extrabold text-slate-900 tabular-nums mt-1">0</p>
+        </div>
+        <div class="bg-fuchsia-50/70 rounded-2xl border border-fuchsia-200 p-3.5">
+          <p class="text-[11px] font-semibold text-fuchsia-700">สินค้าแจกรางวัลวันนี้</p>
+          <p id="act-kpi-product-qty" class="text-xl font-extrabold text-fuchsia-800 tabular-nums mt-1">0 ชิ้น</p>
+        </div>
+        <div class="bg-amber-50/70 rounded-2xl border border-amber-200 p-3.5">
+          <p class="text-[11px] font-semibold text-amber-700">ต้นทุนของแจกวันนี้</p>
+          <p id="act-kpi-product-cost" class="text-xl font-extrabold text-amber-800 tabular-nums mt-1">฿0.00</p>
+        </div>
+        <div class="bg-rose-50/70 rounded-2xl border border-rose-200 p-3.5">
+          <p class="text-[11px] font-semibold text-rose-700">เงินรางวัลที่จ่ายวันนี้</p>
+          <p id="act-kpi-cash-total" class="text-xl font-extrabold text-rose-800 tabular-nums mt-1">฿0.00</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <!-- ฝั่งซ้าย: สินค้าในสต๊อกสำหรับแจกรางวัล -->
+        <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3">
+          <div>
+            <h2 class="text-base sm:text-lg font-extrabold text-slate-900">🎁 แจกสินค้าในสต๊อก</h2>
+            <p class="text-xs text-slate-500">ตัดจำนวนลงคอลัมน์ "แจกรางวัล" ในตารางสต๊อก (ไม่บวกยอดขาย และไม่ลงรายจ่ายซ้ำ)</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <select id="act-prod-category" onchange="renderActivityCatalog()" class="min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold">
+              <option value="all">ทุกหมวดหมู่</option>
+            </select>
+            <input id="act-prod-search" type="text" oninput="renderActivityCatalog()" placeholder="ค้นหาสินค้าที่จะแจก..." class="flex-1 min-w-[160px] min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm" />
+          </div>
+          <div id="act-products-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-80 overflow-y-auto pr-1"></div>
+        </div>
+
+        <!-- ฝั่งขวา: รายการเงินรางวัล -->
+        <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <h2 class="text-base sm:text-lg font-extrabold text-slate-900">💵 เงินรางวัล</h2>
+              <p class="text-xs text-slate-500">กดเลือกเพื่อแจกและลงรายจ่ายให้อัตโนมัติ</p>
+            </div>
+            <button type="button" onclick="openCashPrizeModal()" class="min-h-[40px] px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer transition shrink-0">+ เพิ่มเงินรางวัล</button>
+          </div>
+          <div id="act-cash-prizes-list" class="space-y-2 max-h-80 overflow-y-auto pr-1"></div>
+        </div>
+      </div>
+
+      <!-- ประวัติการแจกรางวัล (รูปแบบเหมือนหน้าประวัติ & สรุปยอด) -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-base sm:text-lg font-extrabold text-slate-900">📜 ประวัติการแจกรางวัล & กิจกรรม</h3>
+            <p class="text-xs text-slate-500">บันทึกทุกรายการทั้งสินค้าในสต๊อกและเงินรางวัล (ลบรายการสินค้าจะคืนสต๊อกให้ทันที)</p>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <input id="act-date-filter" type="date" onchange="renderActivityHistory()" class="min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-semibold" />
+          <input id="act-ticket-filter" type="text" inputmode="numeric" maxlength="2" oninput="renderActivityHistory()" placeholder="ตั๋ว 00-99" class="w-24 min-h-[42px] px-3 py-2 rounded-xl border border-fuchsia-300 bg-fuchsia-50/40 text-xs sm:text-sm font-extrabold text-center text-fuchsia-800 placeholder:text-fuchsia-400" />
+          <select id="act-type-filter" onchange="renderActivityHistory()" class="min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-semibold">
+            <option value="all">ทุกประเภท</option>
+            <option value="product">สินค้าในสต๊อก</option>
+            <option value="cash">เงินรางวัล</option>
+            <option value="mixed">สินค้า + เงินรางวัล</option>
+          </select>
+          <select id="act-status-filter" onchange="renderActivityHistory()" class="min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-semibold">
+            <option value="all">ทุกสถานะ</option>
+            <option value="active">ใช้งานอยู่</option>
+            <option value="voided">ยกเลิกแล้ว</option>
+          </select>
+          <input id="act-search-input" type="text" oninput="renderActivityHistory()" placeholder="ค้นหารหัสบิล ACT / กิจกรรม / รางวัล / ผู้รับ..." class="flex-1 min-w-[180px] min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm" />
+          <button type="button" onclick="clearActivityFilters()" class="min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs sm:text-sm font-bold text-slate-800 cursor-pointer transition">ล้างตัวกรอง</button>
+        </div>
+        <div id="act-history-list" class="space-y-2.5"></div>
+      </div>
+    </section>
+
+    <!-- แท็บ 6: รายงานต้นทุนและกำไรของรายการสินค้า -->
+    <section id="tab-report" class="tab-panel hidden space-y-4">
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2.5">
+          <div>
+            <h2 class="text-base sm:text-lg font-extrabold text-slate-900">📊 รายงานยอดต้นทุนและกำไรของรายการสินค้า</h2>
+            <p class="text-xs text-slate-500">แยก 4 กลุ่ม KPI (คันเบ็ดและปลาชั่งออก / เครื่องดื่ม / เหยื่อตกปลา / อุปกรณ์ตกปลา) เพื่อวางแผนเติมสต๊อกและงบลงปลาเพิ่มรอบถัดไป</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="report-sync-status" class="text-xs font-bold text-slate-400"></span>
+            <button type="button" onclick="loadCostProfitReport(true)" class="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs sm:text-sm font-bold cursor-pointer transition">รีเฟรชข้อมูล</button>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" data-rpreset="today" onclick="setReportPreset('today')" class="report-preset-btn min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition bg-slate-100 text-slate-700 hover:bg-slate-200">วันนี้</button>
+          <button type="button" data-rpreset="7d" onclick="setReportPreset('7d')" class="report-preset-btn min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition bg-slate-900 text-white shadow-sm">7 วันล่าสุด</button>
+          <button type="button" data-rpreset="all" onclick="setReportPreset('all')" class="report-preset-btn min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition bg-slate-100 text-slate-700 hover:bg-slate-200">ทั้งหมด</button>
+          <button type="button" data-rpreset="custom" onclick="setReportPreset('custom')" class="report-preset-btn min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer transition bg-slate-100 text-slate-700 hover:bg-slate-200">เลือกช่วงวันที่</button>
+          <div id="report-custom-range" class="hidden flex flex-wrap items-center gap-2">
+            <input id="report-start-date" type="date" class="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 text-xs sm:text-sm" />
+            <span class="text-xs text-slate-500">ถึง</span>
+            <input id="report-end-date" type="date" class="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 text-xs sm:text-sm" />
+            <button type="button" onclick="applyReportCustomRange()" class="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold cursor-pointer transition">ดูรายงาน</button>
+          </div>
+        </div>
+      </div>
+      <div id="report-content" class="space-y-4"></div>
+    </section>
+  </main>
+
+  <!-- Toast แจ้งเตือน -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 space-y-2 pointer-events-none no-print"></div>
+
+  <!-- Modal 1: เปิดบิลใหม่ -->
+  <div id="modal-new-bill" class="fixed inset-0 z-50 hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-extrabold text-slate-900">เปิดบิลใหม่ (ลงทะเบียนคันเบ็ด)</h3>
+        <button type="button" onclick="closeModal('modal-new-bill')" class="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer">×</button>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">ชื่อลูกค้า</label>
+          <input id="nb-customer-name" type="text" placeholder="เช่น คุณสมชาย" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">ซุ้ม / ตำแหน่ง</label>
+          <input id="nb-spot" type="text" placeholder="เช่น ซุ้ม 3" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+        </div>
+      </div>
+      <div id="nb-rods-container" class="space-y-2"></div>
+      <div class="rounded-xl bg-fuchsia-50/60 border border-fuchsia-200 p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <h4 class="text-xs font-extrabold text-fuchsia-950">🎟️ เลขตั๋ว (00–99)</h4>
+            <p id="nb-ticket-count-label" class="text-[11px] text-fuchsia-700">ระบุได้ตามจำนวนคันเบ็ดที่ลงทะเบียน (0/0 เลข)</p>
+          </div>
+          <button type="button" onclick="openTicketPicker('new_bill')" class="min-h-[38px] px-3 py-1.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-700 text-white text-xs font-bold cursor-pointer">เลือกเลขตั๋ว</button>
+        </div>
+        <div id="nb-ticket-display" class="flex flex-wrap gap-1.5 text-xs text-fuchsia-800"><span class="text-[11px] text-slate-400">ยังไม่ได้เลือกเลขตั๋ว</span></div>
+      </div>
+      <!-- สินค้าเพิ่มเติม (ไม่บังคับ) -->
+      <div class="rounded-xl bg-indigo-50/50 border border-indigo-200 p-3 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <h4 class="text-xs font-extrabold text-indigo-950">🛒 สินค้าเพิ่มเติม (ไม่บังคับ)</h4>
+          <span id="nb-order-total-label" class="text-[11px] font-bold text-indigo-700 tabular-nums">฿0</span>
+        </div>
+        <div class="flex gap-2">
+          <input id="nb-product-search" type="text" placeholder="ค้นหาชื่อสินค้า..." oninput="renderNewBillProducts()" class="flex-1 min-w-0 min-h-[40px] px-3 rounded-xl border border-indigo-200 bg-white text-xs" />
+          <select id="nb-product-category" onchange="renderNewBillProducts()" class="min-h-[40px] px-2.5 rounded-xl border border-indigo-200 bg-white text-xs font-semibold text-slate-700 shrink-0"><option value="all">ทุกหมวดหมู่</option></select>
+        </div>
+        <div id="nb-product-list" class="grid grid-cols-2 gap-1.5 max-h-40 overflow-y-auto pr-0.5"></div>
+        <div id="nb-cart-wrap" class="hidden pt-2 border-t border-indigo-200/70 space-y-1.5">
+          <p class="text-[11px] font-bold text-indigo-900">รายการที่เลือก:</p>
+          <div id="nb-cart-list" class="space-y-1"></div>
+        </div>
+      </div>
+      <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+        <div>
+          <p class="text-xs text-slate-500">รวมคันเบ็ด <span id="nb-total-rods" class="font-bold text-slate-900">0</span> คัน<span id="nb-total-orders-wrap" class="hidden"> • สินค้า <span id="nb-total-orders" class="font-bold text-indigo-700">0</span> ชิ้น</span></p>
+          <p class="text-base font-extrabold text-brand-700 tabular-nums" id="nb-total-amount">฿0</p>
+        </div>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button type="button" onclick="closeModal('modal-new-bill')" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold cursor-pointer">ยกเลิก</button>
+          <button type="button" onclick="createNewBill(false)" class="min-h-[42px] px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs sm:text-sm font-bold cursor-pointer">ไปหน้าชำระเงิน & เปิดบิล</button>
+          <button type="button" onclick="createNewBill(true)" class="min-h-[42px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold cursor-pointer">✅ ชำระเงิน & ปิดบิลทันที</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 2: สั่งสินค้าเพิ่มเติม / ขายหน้าร้านไม่ระบุบิล -->
+  <div id="modal-order-picker" class="fixed inset-0 z-[55] hidden modal-backdrop flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-white rounded-2xl max-w-4xl w-full p-4 sm:p-5 shadow-xl space-y-4 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 id="op-title" class="text-base sm:text-lg font-extrabold text-slate-900">สั่งสินค้าเพิ่มเติม</h3>
+          <p id="op-subtitle" class="text-xs text-slate-500"></p>
+        </div>
+        <button type="button" onclick="closeModal('modal-order-picker')" class="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer">×</button>
+      </div>
+
+      <div id="op-walkin-controls" class="hidden bg-indigo-50 border border-indigo-200 rounded-xl p-3 space-y-2.5">
+        <div class="flex flex-wrap gap-2">
+          <button type="button" data-wmode="instant" onclick="setWalkinSaveMode('instant')" class="walkin-mode-btn px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer bg-indigo-600 text-white">ชำระเงินเลย (ไม่เปิดบิล)</button>
+          <button type="button" data-wmode="pending" onclick="setWalkinSaveMode('pending')" class="walkin-mode-btn px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer bg-white text-indigo-700 border border-indigo-300">พักไว้ก่อน (รอระบุบิล)</button>
+        </div>
+        <input id="op-walkin-note" type="text" placeholder="จุดสังเกตลูกค้า เช่น เสื้อสีฟ้า นั่งฝั่งซ้าย (กรณีพักไว้)" class="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-white text-xs" />
+        <div class="rounded-xl border border-indigo-200 bg-white p-2.5 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <p class="text-[11px] font-bold text-slate-700">เลขตั๋ว (00–99) — ดึงเฉพาะบิลวันนี้</p>
+              <p id="op-ticket-display" class="text-xs font-extrabold text-indigo-700">ยังไม่ระบุ</p>
+            </div>
+            <button type="button" onclick="openTicketPicker('walkin_order')" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap">เลือกเลขตั๋ว</button>
+          </div>
+          <div id="op-ticket-match-banner" class="hidden rounded-xl border px-3 py-2 text-[11px] font-bold"></div>
+        </div>
+        <div id="op-walkin-payment-box" class="flex flex-wrap items-center gap-2 pt-1">
+          <label for="op-walkin-discount" class="text-xs font-bold text-indigo-900">ส่วนลด (บาท):</label>
+          <input id="op-walkin-discount" type="number" min="0" value="0" oninput="updateOrderPickerFooter()" placeholder="ส่วนลด (บาท)" class="w-32 min-h-[38px] px-3 py-1.5 rounded-xl border border-indigo-200 bg-white text-sm font-bold" />
+          <span class="text-xs text-indigo-700">เลือกวิธีชำระเงิน (เงินสด / โอน-QR + แนบสลิป) ในหน้าถัดไป</span>
+          <select id="op-walkin-pm" class="hidden"><option value="cash">เงินสด</option></select>
+          <input id="op-walkin-cash" type="number" value="0" class="hidden" />
+        </div>
+        <p id="op-walkin-change-text" class="hidden"></p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
+        <div class="md:col-span-7 space-y-2.5">
+          <div class="flex gap-2">
+            <input id="op-search" type="text" oninput="renderOrderPickerProducts()" placeholder="ค้นหาสินค้า..." class="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+            <select id="op-category" onchange="renderOrderPickerProducts()" class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold"></select>
+          </div>
+          <div id="op-products-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-72 overflow-y-auto pr-1"></div>
+        </div>
+        <div class="md:col-span-5 bg-slate-50 rounded-xl border border-slate-200 p-3 flex flex-col justify-between space-y-3">
+          <div class="space-y-2">
+            <h4 class="text-xs font-extrabold text-slate-800">รายการที่เลือก</h4>
+            <div id="op-cart-list" class="space-y-1.5 max-h-56 overflow-y-auto"></div>
+            <div class="pt-2 border-t border-slate-200 space-y-1.5">
+              <p class="text-[11px] font-bold text-slate-600">เพิ่มสินค้านอกรายการ</p>
+              <div class="flex gap-1.5">
+                <input id="op-custom-name" type="text" placeholder="ชื่อรายการ" class="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs" />
+                <input id="op-custom-price" type="number" min="0" placeholder="ราคา" class="w-20 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs" />
+                <button type="button" onclick="addCustomOrderItem()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 text-white text-xs font-bold cursor-pointer">+</button>
+              </div>
+            </div>
+          </div>
+          <div class="pt-2 border-t border-slate-200 flex items-center justify-between gap-2">
+            <div>
+              <p class="text-[11px] text-slate-500">ยอดรวม</p>
+              <p id="op-cart-total" class="text-lg font-extrabold text-brand-700 tabular-nums">฿0</p>
+            </div>
+            <div class="flex flex-wrap items-center justify-end gap-2">
+              <button id="op-reopen-unpaid-btn" type="button" onclick="submitOrderPicker('reopen_unpaid')" class="hidden px-3 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-800 text-xs font-bold cursor-pointer">เปิดบิลเดิมไว้ก่อน (ยังไม่ชำระ)</button>
+              <button id="op-submit-btn" type="button" onclick="submitOrderPicker()" class="px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold cursor-pointer">บันทึกเข้าบิล</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 3: ชำระเงิน / ปิดบิล -->
+  <div id="modal-checkout" class="fixed inset-0 z-50 hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-extrabold text-slate-900">ชำระเงิน / ปิดบิล</h3>
+          <p id="co-subtitle" class="text-xs text-slate-500"></p>
+        </div>
+        <button type="button" onclick="closeModal('modal-checkout')" class="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer">×</button>
+      </div>
+
+      <div class="rounded-xl bg-sky-50 border border-sky-200 p-3 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-sky-900">⚖️ น้ำหนักปลาชั่งกิโลออก (กก.)</span>
+          <span id="co-fish-rate-info" class="text-[11px] text-sky-700"></span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="adjustCheckoutFish(-0.5)" class="px-2.5 py-1.5 rounded-lg bg-white border border-sky-200 text-xs font-bold cursor-pointer">-0.5</button>
+          <input id="co-fish-weight" type="number" step="0.1" min="0" oninput="updateCheckoutTotals()" class="w-full px-3 py-1.5 rounded-lg border border-sky-300 bg-white text-sm font-bold text-center" />
+          <button type="button" onclick="adjustCheckoutFish(0.5)" class="px-2.5 py-1.5 rounded-lg bg-white border border-sky-200 text-xs font-bold cursor-pointer">+0.5</button>
+          <button type="button" onclick="setCheckoutFish(0)" class="px-2.5 py-1.5 rounded-lg bg-white border border-sky-200 text-xs font-bold cursor-pointer">ล้าง</button>
+        </div>
+        <p id="co-fish-calc-text" class="text-[11px] font-semibold text-sky-800"></p>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">ส่วนลด (บาท)</label>
+          <input id="co-discount" type="number" min="0" oninput="updateCheckoutTotals()" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">ช่องทางชำระ</label>
+          <div class="grid grid-cols-3 gap-1">
+            <button type="button" data-pm="cash" onclick="setCheckoutMethod('cash')" class="co-pm-btn py-2 rounded-xl border text-xs font-bold cursor-pointer">เงินสด</button>
+            <button type="button" data-pm="transfer" onclick="setCheckoutMethod('transfer')" class="co-pm-btn py-2 rounded-xl border text-xs font-bold cursor-pointer">โอน</button>
+            <button type="button" data-pm="other" onclick="setCheckoutMethod('other')" class="co-pm-btn py-2 rounded-xl border text-xs font-bold cursor-pointer">อื่นๆ</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="co-cash-section" class="space-y-2 rounded-xl bg-slate-50 border border-slate-200 p-3">
+        <div class="flex items-center justify-between gap-2">
+          <label class="text-xs font-bold text-slate-700">รับเงินสด</label>
+          <div class="flex gap-1">
+            <button type="button" onclick="setCheckoutCashQuick('exact')" class="px-2 py-1 rounded bg-white border text-[11px] font-bold cursor-pointer">พอดี</button>
+            <button type="button" onclick="setCheckoutCashQuick(500)" class="px-2 py-1 rounded bg-white border text-[11px] font-bold cursor-pointer">500</button>
+            <button type="button" onclick="setCheckoutCashQuick(1000)" class="px-2 py-1 rounded bg-white border text-[11px] font-bold cursor-pointer">1000</button>
+          </div>
+        </div>
+        <input id="co-cash-received" type="number" min="0" oninput="checkoutCashEdited=true;updateCheckoutChangeOnly()" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-bold" />
+        <p id="co-cash-warn" class="hidden text-xs font-bold text-rose-600">จำนวนเงินสดน้อยกว่ายอดสุทธิ</p>
+        <div class="flex justify-between text-sm font-extrabold text-emerald-700">
+          <span>เงินทอน</span>
+          <span id="co-change" class="tabular-nums">฿0</span>
+        </div>
+      </div>
+
+      <div id="co-slip-section" class="hidden space-y-2.5 rounded-xl bg-sky-50 border border-sky-200 p-3.5">
+        <div class="flex items-center justify-between gap-2">
+          <p class="text-sm font-bold text-sky-900">📎 สลิปการโอนเงิน (QR / โอน)</p>
+          <button type="button" id="co-slip-clear-btn" onclick="clearPaymentSlip('co')" class="hidden min-h-[34px] px-2.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">ลบรูป</button>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="min-h-[44px] px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer transition">
+            <span>📷 ถ่ายรูปสลิป</span>
+            <input type="file" accept="image/*" capture="environment" class="hidden" onchange="handlePaymentSlipSelected('co', event)" />
+          </label>
+          <label class="min-h-[44px] px-3 rounded-xl bg-white hover:bg-sky-100 text-sky-800 border border-sky-300 text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer transition">
+            <span>🖼️ อัปโหลดสลิป</span>
+            <input type="file" accept="image/*" class="hidden" onchange="handlePaymentSlipSelected('co', event)" />
+          </label>
+        </div>
+        <p id="co-slip-status" class="text-xs text-sky-700">ยังไม่ได้แนบสลิป (ไม่บังคับ)</p>
+        <img id="co-slip-preview" src="" alt="ตัวอย่างสลิปการโอน" class="hidden max-h-44 w-full object-contain rounded-xl border border-sky-200 bg-white" />
+      </div>
+
+      <div class="rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-bold text-amber-900">🛒 สินค้าตกหล่น (ยังไม่จ่ายเงิน)</span>
+          <button type="button" onclick="openOrderPickerForCheckoutExtra()" class="min-h-[36px] px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer transition">+ เพิ่มสินค้าตกหล่น</button>
+        </div>
+        <div id="co-extra-items-list" class="space-y-1.5 text-xs"></div>
+      </div>
+
+      <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-bold text-slate-800">📦 รายการสินค้าในบิล</span>
+          <span id="co-orders-count" class="text-[11px] font-semibold text-slate-500">0 รายการ</span>
+        </div>
+        <div id="co-orders-list" class="space-y-1.5 text-xs max-h-40 overflow-y-auto"></div>
+      </div>
+
+      <div class="space-y-1.5 text-xs border-t border-slate-100 pt-3">
+        <div class="flex justify-between text-slate-700"><span>ค่าคันเบ็ดทั้งหมด</span><span id="co-rod-total" class="font-semibold tabular-nums">฿0</span></div>
+        <div class="flex justify-between text-slate-700"><span>สินค้าที่สั่งทั้งหมด</span><span id="co-order-total" class="font-semibold tabular-nums">฿0</span></div>
+        <div class="flex justify-between text-slate-800"><span>ค่าปลาชั่งออก</span><span id="co-fish-total" class="font-bold tabular-nums">฿0</span></div>
+        <div id="co-extra-total-row" class="hidden flex justify-between text-amber-800"><span>สินค้าตกหล่นเพิ่มตอนปิดบิล</span><span id="co-extra-total" class="font-bold tabular-nums">฿0</span></div>
+        <div id="co-paid-already-row" class="hidden flex justify-between text-emerald-700 font-bold"><span>หักยอดที่ชำระไปแล้วระหว่างวัน</span><span id="co-paid-already" class="tabular-nums">-฿0</span></div>
+        <div class="flex justify-between text-base font-extrabold text-slate-900 pt-1.5 border-t border-slate-100"><span>ยอดต้องชำระตอนปิดบิล</span><span id="co-grand-total" class="text-emerald-700 tabular-nums">฿0</span></div>
+        <div class="flex justify-between text-[11px] text-slate-500"><span>ยอดรวมทั้งบิล</span><span id="co-full-bill-total" class="font-semibold tabular-nums">฿0</span></div>
+      </div>
+
+      <label class="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+        <input id="co-auto-print-toggle" type="checkbox" onchange="setAutoPrintThermalEnabled(this.checked)" class="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer" />
+        <span>🖨️ พิมพ์ใบเสร็จ 58mm อัตโนมัติทันทีที่ปิดบิลสำเร็จ</span>
+      </label>
+
+      <button id="co-confirm-btn" type="button" onclick="confirmCheckout()" class="w-full min-h-[48px] py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold cursor-pointer transition">✅ ยืนยันรับชำระ & ปิดบิล</button>
+    </div>
+  </div>
+
+  <!-- Modal 4: ย้ายบิลรอระบุบิลเข้าบิลลูกค้า -->
+  <div id="modal-assign-bill" class="fixed inset-0 z-50 hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-3">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-extrabold text-slate-900">ย้ายเข้าบิลลูกค้า</h3>
+          <p id="ab-subtitle" class="text-xs text-slate-500"></p>
+        </div>
+        <button type="button" onclick="closeModal('modal-assign-bill')" class="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer">×</button>
+      </div>
+      <p id="ab-source-summary" class="text-xs bg-indigo-50 text-indigo-900 rounded-xl p-3"></p>
+      <div id="ab-target-list" class="space-y-2 max-h-64 overflow-y-auto"></div>
+    </div>
+  </div>
+
+  <!-- Modal 5: ปิดบ่อตกปลา & ส่ง Google Sheet -->
+  <div id="modal-close-pond" class="fixed inset-0 z-50 hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full p-5 shadow-xl space-y-4 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-lg font-extrabold text-slate-900">ปิดบ่อตกปลา & สรุปยอดรายวัน</h3>
+          <p class="text-xs text-slate-500">ส่งเข้า Google Sheet แยกชีท "สรุปยอดขายรายวัน" และ "รายละเอียดบิล" พร้อมลบบิลที่บันทึกแล้ว</p>
+        </div>
+        <button type="button" onclick="closeModal('modal-close-pond')" class="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer">×</button>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <input id="cp-date" type="date" onchange="renderClosePondSummary()" class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold" />
+        <input id="cp-webhook-url" type="url" placeholder="วางลิงก์ Google Apps Script Web App (/exec)" class="flex-1 min-w-[220px] px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+        <button type="button" onclick="saveWebhookUrl()" class="px-3 py-2 rounded-xl bg-slate-800 text-white text-xs font-bold cursor-pointer">บันทึกลิงก์</button>
+        <button type="button" onclick="testWebhookConnection()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer">ทดสอบ</button>
+      </div>
+
+      <div id="cp-status-banner" class="hidden rounded-xl p-3 text-xs font-semibold"></div>
+      <div id="cp-pending-dates-banner" class="hidden rounded-xl bg-amber-50 border border-amber-300 p-3 space-y-2 text-xs text-amber-900"></div>
+      <div id="cp-summary-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5"></div>
+
+      <div class="flex flex-wrap gap-2">
+        <button type="button" onclick="openAppsScriptModal()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer">ดูวิธีติดตั้ง & โค้ด Apps Script</button>
+        <button type="button" onclick="copySummaryTsvRow()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer">คัดลอกแถวสรุป</button>
+        <button type="button" onclick="downloadSummaryCsv()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer">CSV สรุป</button>
+        <button type="button" onclick="copyBillsTsv()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer">คัดลอกรายการบิล</button>
+        <button type="button" onclick="downloadBillsCsv()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer">CSV บิล</button>
+      </div>
+
+      <div id="cp-progress-wrap" class="hidden rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-1.5">
+        <div class="flex items-center justify-between gap-2 text-xs font-bold text-amber-900">
+          <span id="cp-progress-text" class="truncate">กำลังเตรียมข้อมูลปิดบ่อ...</span>
+          <span id="cp-progress-pct" class="tabular-nums shrink-0">0%</span>
+        </div>
+        <div class="w-full h-2.5 rounded-full bg-amber-100 overflow-hidden">
+          <div id="cp-progress-bar" class="h-full rounded-full bg-amber-500 transition-all duration-200" style="width:0%"></div>
+        </div>
+      </div>
+
+      <button id="cp-send-btn" type="button" onclick="handleClosePondSendClick()" class="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-extrabold cursor-pointer">ยืนยันปิดบ่อตกปลา & ส่งเข้า Google Sheet</button>
+    </div>
+  </div>
+
+  <!-- Modal 6: โค้ด Google Apps Script -->
+  <div id="modal-apps-script" class="fixed inset-0 z-50 hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full p-5 shadow-xl space-y-3 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-extrabold text-slate-900">โค้ด Google Apps Script (แยกชีทอัตโนมัติ + เก็บภาพบิล)</h3>
+        <button type="button" onclick="closeModal('modal-apps-script')" class="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer">×</button>
+      </div>
+      <p class="text-xs text-slate-600">นำไปวางใน Google Sheet → <b>ส่วนขยาย → Apps Script</b> แล้วกด <b>Deploy → Manage deployments → Edit → New version → Deploy</b></p>
+      <textarea id="apps-script-textarea" readonly class="w-full h-72 p-3 rounded-xl bg-slate-900 text-emerald-300 font-mono text-[11px]"></textarea>
+      <div class="flex justify-end gap-2">
+        <button type="button" onclick="copyAppsScriptCode()" class="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold cursor-pointer">คัดลอกโค้ด Apps Script</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 7: บันทึกรายจ่าย -->
+  <div id="modal-expense" class="fixed inset-0 z-50 hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-3 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-extrabold text-slate-900">บันทึกรายจ่าย / เติมสต๊อก</h3>
+        <button type="button" onclick="closeModal('modal-expense')" class="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer">×</button>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">วันที่จ่าย</label>
+          <input id="exp-date" type="date" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">หมวดหมู่</label>
+          <select id="exp-category" onchange="onExpenseCategoryChange()" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs">
+            <option value="ซื้อเหยื่อ/อาหารปลามาขาย">ซื้อเหยื่อ/อาหารปลามาขาย</option>
+            <option value="ซื้อเครื่องดื่ม/ของชำมาขาย">ซื้อเครื่องดื่ม/ของชำมาขาย</option>
+            <option value="ซื้ออุปกรณ์ตกปลามาขาย">ซื้ออุปกรณ์ตกปลามาขาย</option>
+            <option value="ต่อเติม/ติดตั้งถาวร">ต่อเติม/ติดตั้งถาวร</option>
+            <option value="ซื้ออุปกรณ์ใช้ระยะยาว">ซื้ออุปกรณ์ใช้ระยะยาว</option>
+            <option value="ค่าน้ำ/ค่าไฟ/ซ่อมเล็ก">ค่าน้ำ/ค่าไฟ/ซ่อมเล็ก</option>
+            <option value="ค่าน้ำมันรถ">ค่าน้ำมันรถ</option>
+            <option value="ค่าแรง/จ้างรายวัน">ค่าแรง/จ้างรายวัน</option>
+            <option value="ถุง/น้ำแข็ง/ของใช้สิ้นเปลือง">ถุง/น้ำแข็ง/ของใช้สิ้นเปลือง</option>
+            <option value="อื่นๆ">อื่นๆ</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs font-bold text-slate-700 mb-1">กลุ่มรายจ่าย (แยกคำนวณกำไรจริง)</label>
+        <select id="exp-group" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800">
+          <option value="รายจ่ายประจำวัน">รายจ่ายประจำวัน (หักจากกำไรจริงประจำวัน)</option>
+          <option value="ลงทุน/ต่อเติมร้าน">ลงทุน/ต่อเติมร้าน (ไม่หักกำไรรายวัน)</option>
+          <option value="ซื้อของมาขายเพิ่ม">ซื้อของมาขายเพิ่ม (ไม่หักซ้ำกับต้นทุนขาย)</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-bold text-slate-700 mb-1">รายการ / ร้านค้า</label>
+        <input id="exp-title" type="text" placeholder="เช่น ซื้อรำข้าว 5 กระสอบ" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">จำนวนเงิน (บาท)</label>
+          <input id="exp-amount" type="number" min="0" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">ช่องทางจ่าย</label>
+          <select id="exp-payment-method" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs">
+            <option value="cash">เงินสด</option>
+            <option value="transfer">โอนเงิน / QR</option>
+            <option value="other">อื่นๆ</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs font-bold text-slate-700 mb-1">หมายเหตุ</label>
+        <input id="exp-note" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+      </div>
+      <div class="space-y-2">
+        <div class="flex gap-2">
+          <label class="flex-1 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-center cursor-pointer">
+            <span>อัปโหลดรูปบิล</span>
+            <input type="file" accept="image/*" onchange="handleExpenseImageSelected(event)" class="hidden" />
+          </label>
+          <label class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold cursor-pointer">
+            <span>ถ่ายรูป</span>
+            <input type="file" accept="image/*" capture="environment" onchange="handleExpenseImageSelected(event)" class="hidden" />
+          </label>
+        </div>
+        <div id="exp-image-preview-wrap" class="hidden relative rounded-xl overflow-hidden border border-slate-200">
+          <img id="exp-image-preview" alt="ตัวอย่างบิล" class="w-full h-40 object-cover" />
+          <button type="button" onclick="removeExpenseImageDraft()" class="absolute top-2 right-2 px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold cursor-pointer">ลบรูป</button>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeModal('modal-expense')" class="px-4 py-2 rounded-xl bg-slate-100 text-xs font-bold cursor-pointer">ยกเลิก</button>
+        <button id="exp-save-btn" type="button" onclick="saveExpense()" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer">บันทึกรายจ่าย</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 8: ตั้งค่าข้อมูลร้าน -->
+  <div id="modal-settings" class="fixed inset-0 z-50 hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-extrabold text-slate-900">แก้ไขข้อมูลร้าน & เงื่อนไขปลาชั่งออก</h3>
+          <p id="set-app-version" class="mt-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-bold">เวอร์ชันเว็บ v2.8.0 • อัปเดต 22/12/2026</p>
+        </div>
+        <button type="button" onclick="closeModal('modal-settings')" class="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer leading-none">×</button>
+      </div>
+      <div>
+        <label class="block text-xs font-bold text-slate-700 mb-1">ชื่อบ่อตกปลา</label>
+        <input id="set-pond-name" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+      </div>
+      <div class="space-y-1.5">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">ราคาปลาชั่งออก (บาท/กก.)</label>
+            <input id="set-fish-price" type="number" step="0.01" min="0" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">ต้นทุนปลาชั่งออก (บาท/กก.)</label>
+            <input id="set-fish-cost-per-kg" type="number" step="0.01" min="0" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">ฟรีปลาออกต่อคัน (กก.)</label>
+            <input id="set-free-fish-per-rod" type="number" step="0.1" min="0" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+          </div>
+        </div>
+        <p class="text-[11px] text-slate-500">ต้นทุนปลาชั่งออกคำนวณจากน้ำหนักปลาชั่งออกทั้งหมด (รวมปลาฟรีต่อคัน) และรวมเข้ายอดต้นทุนทั้งบนเว็บและ Google Sheets</p>
+      </div>
+      <div class="pt-3 border-t border-slate-100 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <label for="set-webhook-url" class="block text-xs font-bold text-slate-700">ลิงก์ Google Apps Script (Web App URL)</label>
+          <button type="button" onclick="openAppsScriptModal()" class="text-xs font-bold text-brand-700 hover:underline cursor-pointer">ดูโค้ด Apps Script</button>
+        </div>
+        <input id="set-webhook-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+        <div class="space-y-1">
+          <label for="set-api-token" class="block text-xs font-bold text-slate-700">รหัส API Token (เก็บเฉพาะในเครื่องนี้ • ไม่ซิงก์ขึ้น Drive/GitHub)</label>
+          <div class="flex gap-1.5">
+            <input id="set-api-token" type="password" autocomplete="off" placeholder="เว้นว่างไว้ถ้ายังไม่ตั้งใน Apps Script" class="flex-1 min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-sm font-mono" />
+            <button type="button" onclick="toggleApiTokenVisibility()" id="set-api-token-toggle" class="min-w-[44px] min-h-[42px] px-2.5 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-sm cursor-pointer" title="แสดง/ซ่อนรหัส">👁️</button>
+          </div>
+          <p class="text-[10px] text-slate-500">ต้องตรงกับค่า <code>API_TOKEN</code> ใน Apps Script → Project Settings → Script Properties</p>
+        </div>
+        <button type="button" id="set-webhook-test-btn" onclick="testSettingsWebhook()" class="w-full min-h-[42px] px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold cursor-pointer transition">🔌 ทดสอบการเชื่อมต่อ Google Apps Script</button>
+        <div id="set-webhook-status" class="hidden rounded-xl p-2.5 text-xs font-bold"></div>
+        <button type="button" onclick="copyShareableAppLink()" class="w-full min-h-[42px] px-4 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-sm font-bold cursor-pointer transition">🔗 คัดลอกลิงก์เปิดบนเครื่องอื่น (พกการตั้งค่า & บิล)</button>
+        <p class="text-[11px] text-slate-500 leading-relaxed">ส่งลิงก์นี้เข้า LINE ให้เครื่องอื่นกดเปิดครั้งเดียว เครื่องนั้นจะผูก Google Apps Script และดึงยอดบิลที่เปิดอยู่อัตโนมัติทันที</p>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="confirmEmergencyResetTickets()" class="min-h-[42px] px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold cursor-pointer mr-auto">รีเซ็ตเลขตั๋ววันนี้</button>
+        <button type="button" onclick="closeModal('modal-settings')" class="min-h-[42px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-sm font-bold cursor-pointer">ยกเลิก</button>
+        <button type="button" onclick="saveSettings()" class="min-h-[42px] px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold cursor-pointer">บันทึกการตั้งค่า</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 9: เพิ่ม/แก้ไขประเภทคันเบ็ด -->
+  <div id="modal-rod-type" class="fixed inset-0 z-50 hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-3">
+      <h3 class="text-base font-extrabold text-slate-900">ประเภทคันเบ็ด</h3>
+      <input id="rod-edit-id" type="hidden" />
+      <input id="rod-name-input" type="text" placeholder="ชื่อประเภท เช่น คันปกติ" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+      <input id="rod-price-input" type="number" min="0" placeholder="ราคาต่อคัน (บาท)" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+      <div class="flex justify-end gap-2">
+        <button type="button" onclick="closeModal('modal-rod-type')" class="px-4 py-2 rounded-xl bg-slate-100 text-xs font-bold cursor-pointer">ยกเลิก</button>
+        <button type="button" onclick="saveRodType()" class="px-4 py-2 rounded-xl bg-brand-600 text-white text-xs font-bold cursor-pointer">บันทึก</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 10: เพิ่ม/แก้ไขสินค้า -->
+  <div id="modal-product" class="fixed inset-0 z-50 hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-3 max-h-[90vh] overflow-y-auto">
+      <h3 class="text-base font-extrabold text-slate-900">เพิ่ม / แก้ไขสินค้า</h3>
+      <input id="prod-edit-id" type="hidden" />
+      <input id="prod-name-input" type="text" placeholder="ชื่อสินค้า" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">หมวดหมู่</label>
+          <select id="prod-category-select" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"></select>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">หน่วยนับ (ใช้ในตารางสต๊อก)</label>
+          <input id="prod-unit-input" type="text" placeholder="เช่น ขวดใหญ่, กระป๋อง, ถุง" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">ต้นทุนสินค้า (บาท)</label>
+          <input id="prod-cost-input" type="number" min="0" step="0.01" placeholder="0" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">ราคาขายสินค้า (บาท)</label>
+          <input id="prod-price-input" type="number" min="0" step="0.01" placeholder="0" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+        </div>
+      </div>
+      <input id="prod-image-url-input" type="url" oninput="handleProductImageUrlChange()" placeholder="ลิงก์รูปภาพ (วาง URL หรืออัปโหลดเพื่อเก็บใน Google Drive)" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+      <p id="prod-img-status" class="hidden text-[11px] font-semibold text-sky-700"></p>
+      <label class="inline-block px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-bold cursor-pointer">
+        <span>อัปโหลดรูปสินค้า</span>
+        <input type="file" accept="image/*" onchange="handleProductImageFileSelected(event)" class="hidden" />
+      </label>
+      <div class="flex items-center gap-3">
+        <img id="prod-img-preview" alt="ตัวอย่างสินค้า" class="hidden w-16 h-16 rounded-xl object-cover border border-slate-200" onerror="if(typeof window.handleProductPreviewError==='function')window.handleProductPreviewError()" />
+        <button id="prod-img-clear-btn" type="button" onclick="clearProductImageDraft()" class="hidden text-xs font-bold text-rose-600 cursor-pointer">ลบรูป</button>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button type="button" onclick="closeModal('modal-product')" class="px-4 py-2 rounded-xl bg-slate-100 text-xs font-bold cursor-pointer">ยกเลิก</button>
+        <button type="button" onclick="saveProduct()" class="px-4 py-2 rounded-xl bg-brand-600 text-white text-xs font-bold cursor-pointer">บันทึก</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 11: จัดการหมวดหมู่สินค้า -->
+  <div id="modal-categories" class="fixed inset-0 z-50 hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 id="cat-modal-title" class="text-base font-extrabold text-slate-900">จัดการหมวดหมู่สินค้า</h3>
+        <button type="button" onclick="closeModal('modal-categories')" class="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer">×</button>
+      </div>
+      <div class="flex gap-2">
+        <input id="cat-new-input" type="text" placeholder="ชื่อหมวดหมู่ใหม่" class="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+        <button type="button" onclick="addCategory()" class="px-3 py-2 rounded-xl bg-brand-600 text-white text-xs font-bold cursor-pointer">เพิ่ม</button>
+      </div>
+      <div id="cat-manage-list" class="space-y-2 max-h-60 overflow-y-auto"></div>
+    </div>
+  </div>
+
+  <!-- Modal: ชำระเงินระหว่างวัน (เปิดบิล / เพิ่มคันเบ็ด / สั่งสินค้าเพิ่ม) -->
+  <div id="modal-mid-payment" class="fixed inset-0 z-[58] hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 id="mp-title" class="text-lg font-extrabold text-slate-900">ชำระเงิน (ยังไม่ปิดบิล)</h3>
+          <p id="mp-subtitle" class="text-sm text-slate-500 mt-0.5"></p>
+        </div>
+        <button type="button" onclick="closeModal('modal-mid-payment')" class="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 text-2xl font-bold cursor-pointer">×</button>
+      </div>
+
+      <div id="mp-items-box" class="bg-slate-50 rounded-xl border border-slate-200 p-3 space-y-1.5 max-h-40 overflow-y-auto text-sm"></div>
+
+      <div class="bg-brand-50 border border-brand-200 rounded-2xl p-4 flex items-center justify-between">
+        <div>
+          <p class="text-xs font-bold text-brand-700">ยอดต้องชำระครั้งนี้</p>
+          <p class="text-[11px] text-brand-600">บันทึกเป็นจ่ายแล้วระหว่างวัน</p>
+        </div>
+        <p id="mp-total-amount" class="text-3xl font-extrabold text-brand-700 tabular-nums">฿0</p>
+      </div>
+
+      <div class="space-y-2">
+        <p class="text-sm font-bold text-slate-700">ช่องทางชำระเงิน</p>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <button type="button" data-mp-pm="cash" onclick="setMidPaymentMethod('cash')" class="mp-pm-btn min-h-[46px] px-2 rounded-xl border-2 text-sm font-bold cursor-pointer">💵 เงินสด</button>
+          <button type="button" data-mp-pm="transfer" onclick="setMidPaymentMethod('transfer')" class="mp-pm-btn min-h-[46px] px-2 rounded-xl border-2 text-sm font-bold cursor-pointer">📲 โอน/QR</button>
+          <button type="button" data-mp-pm="other" onclick="setMidPaymentMethod('other')" class="mp-pm-btn min-h-[46px] px-2 rounded-xl border-2 text-sm font-bold cursor-pointer">อื่นๆ</button>
+          <button type="button" data-mp-pm="unpaid" onclick="setMidPaymentMethod('unpaid')" class="mp-pm-btn min-h-[46px] px-2 rounded-xl border-2 text-sm font-bold cursor-pointer">⏳ ยังไม่ชำระ</button>
+        </div>
+        <div id="mp-unpaid-box" class="hidden rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 font-medium">
+          รายการนี้จะถูกบันทึกเข้าบิลเป็นสถานะ <b>ยังไม่ชำระ</b> สามารถกดปุ่ม <b>ชำระบางรายการ</b> หรือชำระรวมตอนปิดบิลภายหลังได้
+        </div>
+      </div>
+
+      <div id="mp-cash-box" class="space-y-2.5 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+        <div class="flex flex-wrap gap-2">
+          <button type="button" onclick="setMidPaymentCashQuick('exact')" class="min-h-[40px] px-3 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-sm font-bold cursor-pointer">รับพอดี</button>
+          <button type="button" onclick="setMidPaymentCashQuick(100)" class="min-h-[40px] px-3 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-sm font-bold cursor-pointer">฿100</button>
+          <button type="button" onclick="setMidPaymentCashQuick(500)" class="min-h-[40px] px-3 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-sm font-bold cursor-pointer">฿500</button>
+          <button type="button" onclick="setMidPaymentCashQuick(1000)" class="min-h-[40px] px-3 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-sm font-bold cursor-pointer">฿1,000</button>
+        </div>
+        <div class="grid grid-cols-2 gap-3 items-center">
+          <div>
+            <label for="mp-cash-received" class="block text-sm font-bold text-slate-700 mb-1">รับเงินมา (บาท)</label>
+            <input id="mp-cash-received" type="number" min="0" step="1" oninput="updateMidPaymentChange()" class="w-full min-h-[46px] px-3 rounded-xl border border-slate-300 bg-white text-lg font-extrabold tabular-nums" />
+          </div>
+          <div class="text-right">
+            <p class="text-xs font-bold text-slate-500">เงินทอน</p>
+            <p id="mp-change-amount" class="text-2xl font-extrabold text-emerald-600 tabular-nums">฿0</p>
+          </div>
+        </div>
+      </div>
+
+      <div id="mp-slip-box" class="hidden space-y-2.5 bg-sky-50 border border-sky-200 rounded-xl p-3.5">
+        <div class="flex items-center justify-between gap-2">
+          <p class="text-sm font-bold text-sky-900">📎 สลิปการโอนเงิน (QR / โอน)</p>
+          <button type="button" id="mp-slip-clear-btn" onclick="clearPaymentSlip('mp')" class="hidden min-h-[34px] px-2.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">ลบรูป</button>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="min-h-[44px] px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer transition">
+            <span>📷 ถ่ายรูปสลิป</span>
+            <input type="file" accept="image/*" capture="environment" class="hidden" onchange="handlePaymentSlipSelected('mp', event)" />
+          </label>
+          <label class="min-h-[44px] px-3 rounded-xl bg-white hover:bg-sky-100 text-sky-800 border border-sky-300 text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer transition">
+            <span>🖼️ อัปโหลดสลิป</span>
+            <input type="file" accept="image/*" class="hidden" onchange="handlePaymentSlipSelected('mp', event)" />
+          </label>
+        </div>
+        <p id="mp-slip-status" class="text-xs text-sky-700">ยังไม่ได้แนบสลิป (ไม่บังคับ)</p>
+        <img id="mp-slip-preview" src="" alt="ตัวอย่างสลิปการโอน" class="hidden max-h-44 w-full object-contain rounded-xl border border-sky-200 bg-white" />
+      </div>
+
+      <div class="flex gap-2 pt-2 border-t border-slate-100">
+        <button type="button" onclick="closeModal('modal-mid-payment')" class="min-h-[48px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold cursor-pointer">ย้อนกลับ</button>
+        <button id="mp-confirm-btn" type="button" onclick="confirmMidPayment()" class="flex-1 min-h-[48px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold cursor-pointer">ยืนยันรับชำระเงิน</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 12: รายละเอียดบิลที่ปิดแล้ว -->
+  <div id="modal-paid-bill-detail" class="fixed inset-0 z-50 hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4 max-h-[92vh] overflow-y-auto">
+      <div class="text-center border-b border-dashed border-slate-300 pb-2.5 space-y-1">
+        <img src="assets/images/logo.jpg" alt="โลโก้ บ่อตกปลาสาย 4 ฟิชชิ่ง" class="w-16 h-16 mx-auto object-contain" />
+        <p id="pbd-pond-name" class="text-sm font-extrabold text-slate-900">บ่อตกปลาสาย 4 ฟิชชิ่ง</p>
+        <p class="text-[11px] font-bold text-slate-500">ใบเสร็จรับเงิน</p>
+      </div>
+      <div class="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <span id="pbd-bill-no" class="px-2.5 py-0.5 rounded-lg bg-brand-100 text-brand-800 text-xs font-extrabold">#001</span>
+            <span id="pbd-type-badge" class="hidden px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-700 text-[10px] font-bold"></span>
+            <span id="pbd-ticket-badge" class="hidden px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-extrabold tabular-nums"></span>
+            <span id="pbd-spot" class="text-xs font-semibold text-slate-500"></span>
+          </div>
+          <h3 id="pbd-customer-name" class="text-base font-extrabold text-slate-900 mt-1"></h3>
+          <p id="pbd-meta" class="text-[11px] text-slate-500 mt-0.5"></p>
+          <p id="pbd-bill-id" class="text-[10px] text-slate-400 font-mono mt-0.5"></p>
+          <a id="pbd-receipt-link" href="#" target="_blank" rel="noopener" class="hidden inline-block text-[11px] font-bold text-brand-700 underline mt-0.5">เปิดดูรูปใบเสร็จที่เก็บไว้ ↗</a>
+          <p id="pbd-duration" class="hidden text-[11px] font-semibold text-brand-700 mt-0.5"></p>
+        </div>
+        <button type="button" onclick="closeModal('modal-paid-bill-detail')" class="no-print text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer">×</button>
+      </div>
+
+      <div id="pbd-rods-section" class="rounded-xl border border-slate-200 p-3 space-y-1.5">
+        <h4 class="text-xs font-bold text-slate-800">รายการคันเบ็ด</h4>
+        <div id="pbd-rods-list" class="space-y-1 text-xs"></div>
+      </div>
+
+      <div id="pbd-orders-section" class="rounded-xl border border-slate-200 p-3 space-y-1.5">
+        <h4 class="text-xs font-bold text-slate-800">สินค้าเพิ่มเติม</h4>
+        <div id="pbd-orders-list" class="space-y-1 text-xs"></div>
+      </div>
+
+      <div id="pbd-fish-section" class="rounded-xl bg-sky-50 border border-sky-200 p-3 text-xs text-sky-900 space-y-0.5">
+        <p id="pbd-fish-weight" class="font-bold"></p>
+        <p id="pbd-fish-fee" class="text-[11px] text-sky-700"></p>
+      </div>
+
+      <div class="space-y-1.5 text-xs border-t border-slate-100 pt-3">
+        <div class="flex justify-between"><span>ค่าคันเบ็ด</span><span id="pbd-rod-total" class="font-bold tabular-nums">฿0</span></div>
+        <div class="flex justify-between"><span>ค่าสินค้าเพิ่มเติม</span><span id="pbd-order-total" class="font-bold tabular-nums">฿0</span></div>
+        <div class="flex justify-between"><span>ค่าปลาชั่งออก</span><span id="pbd-fish-total" class="font-bold tabular-nums">฿0</span></div>
+        <div id="pbd-discount-row" class="flex justify-between text-rose-600"><span>ส่วนลด</span><span id="pbd-discount" class="font-bold tabular-nums">-฿0</span></div>
+        <div class="flex justify-between text-base font-extrabold text-slate-900 pt-1 border-t border-slate-100"><span>ยอดสุทธิ</span><span id="pbd-grand-total" class="text-brand-700 tabular-nums">฿0</span></div>
+        <div id="pbd-already-paid-row" class="hidden flex justify-between text-slate-500"><span>จ่ายแล้วระหว่างเปิดบิล (คันเบ็ด/สินค้า)</span><span id="pbd-already-paid" class="font-semibold tabular-nums">฿0</span></div>
+        <div id="pbd-checkout-paid-row" class="hidden flex justify-between text-emerald-700 font-bold"><span>ชำระตอนปิดบิล (ปลา/สินค้าตกหล่น)</span><span id="pbd-checkout-paid" class="tabular-nums">฿0</span></div>
+      </div>
+
+      <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1 text-xs">
+        <div class="flex justify-between"><span>ช่องทางชำระ</span><span id="pbd-payment-method" class="font-bold"></span></div>
+        <div id="pbd-cash-row" class="flex justify-between"><span>รับเงินสด</span><span id="pbd-cash-received" class="font-bold tabular-nums">฿0</span></div>
+        <div id="pbd-change-row" class="flex justify-between text-emerald-700 font-bold"><span>เงินทอน</span><span id="pbd-change" class="tabular-nums">฿0</span></div>
+      </div>
+
+      <div id="pbd-payment-logs-section" class="no-print hidden rounded-xl bg-sky-50/70 border border-sky-200 p-3 space-y-2 text-xs">
+        <p class="font-extrabold text-sky-900">📎 ประวัติการชำระเงินและสลิปโอน/QR ทั้งหมด</p>
+        <div id="pbd-payment-logs-list" class="space-y-2"></div>
+      </div>
+
+      <div class="no-print flex flex-wrap gap-2">
+        <button type="button" onclick="printReceiptModal()" class="flex-1 min-w-[95px] py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold cursor-pointer">🖨️ พิมพ์ใบเสร็จ</button>
+        <button type="button" id="pbd-edit-tickets-btn" onclick="openTicketPicker('edit_paid_bill', currentPaidBillDetailId)" class="flex-1 min-w-[95px] py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer">🎟️ แก้ไขตั๋ว</button>
+        <button type="button" id="pbd-reopen-bill-btn" onclick="reopenPaidBill(currentPaidBillDetailId)" class="hidden flex-1 min-w-[110px] py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold cursor-pointer">🔄 เปิดบิลอีกครั้ง</button>
+        <button type="button" id="pbd-cancel-bill-btn" onclick="openCancelPaidBillModal(currentPaidBillDetailId)" class="flex-1 min-w-[95px] py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer">🗑️ ยกเลิกบิล</button>
+        <button type="button" onclick="closeModal('modal-paid-bill-detail')" class="flex-1 min-w-[80px] py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer">ปิดหน้าต่าง</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 13: ยืนยันการลบ / การดำเนินการ (แทน window.confirm) -->
+  <div id="modal-confirm" class="fixed inset-0 z-[60] hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4">
+      <div class="space-y-1.5">
+        <h3 id="cfm-title" class="text-base font-extrabold text-slate-900">ยืนยันการดำเนินการ</h3>
+        <p id="cfm-message" class="text-xs text-slate-600 leading-relaxed"></p>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button type="button" onclick="closeConfirmDialog()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer">ยกเลิก</button>
+        <button id="cfm-ok-btn" type="button" onclick="executeConfirmDialog()" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer">ยืนยัน</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: ชั่งปลาออกแยก (ไม่เก็บค่าคันเบ็ดเพิ่ม) -->
+  <div id="modal-weigh-fish" class="fixed inset-0 z-[57] hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-lg font-extrabold text-slate-900">⚖️ ชั่งปลาออก</h3>
+          <p class="text-xs text-slate-500 mt-0.5">สำหรับลูกค้าที่ปิดบิลไปแล้ว • ระบุจำนวนคันเบ็ดเพื่อคำนวณสิทธิ์ปลาฟรีเท่านั้น (ไม่เก็บค่าคันเบ็ดเพิ่ม)</p>
+        </div>
+        <button type="button" onclick="closeModal('modal-weigh-fish')" class="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 text-2xl font-bold cursor-pointer">×</button>
+      </div>
+
+      <div class="space-y-3">
+        <div class="rounded-xl bg-fuchsia-50/60 border border-fuchsia-200 p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <h4 class="text-xs font-extrabold text-fuchsia-950">🎟️ ค้นหาบิลด้วยเลขตั๋ว (00–99 • วันนี้เท่านั้น)</h4>
+              <p class="text-[11px] text-fuchsia-700">หากตรงกับบิลที่ปิดแล้ววันนี้ จะเปิดบิลนั้นใหม่และอัปเดตยอดปลาให้อัตโนมัติ</p>
+            </div>
+            <button type="button" onclick="openTicketPicker('weigh_fish')" class="min-h-[38px] px-3 py-1.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-700 text-white text-xs font-bold cursor-pointer shrink-0">เลือกเลขตั๋ว</button>
+          </div>
+          <div id="wf-ticket-display" class="flex flex-wrap gap-1.5 text-xs"><span class="text-[11px] text-slate-400">ไม่ได้ระบุเลขตั๋ว (ชั่งปลาออกไม่เปิดบิล)</span></div>
+          <div id="wf-ticket-match-banner" class="hidden rounded-lg bg-emerald-50 border border-emerald-300 px-2.5 py-1.5 text-[11px] font-bold text-emerald-800"></div>
+        </div>
+        <div>
+          <label for="wf-note" class="block text-xs font-bold text-slate-700 mb-1">ชื่อลูกค้า / จุดสังเกต (ไม่บังคับ)</label>
+          <input id="wf-note" type="text" placeholder="เช่น เสื้อสีฟ้า บิลปิดไปแล้ว" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm" />
+        </div>
+
+        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
+          <label for="wf-rod-count" class="block text-xs font-bold text-slate-800">จำนวนคันเบ็ด (สิทธิ์ปลาฟรี • ไม่คิดเงินเพิ่ม)</label>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="adjustWeighFishRods(-1)" class="min-w-[44px] min-h-[44px] rounded-xl bg-white border border-slate-300 text-lg font-extrabold cursor-pointer">-</button>
+            <input id="wf-rod-count" type="number" step="1" min="0" value="0" oninput="updateWeighFishPreview()" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-base font-extrabold text-center tabular-nums" />
+            <button type="button" onclick="adjustWeighFishRods(1)" class="min-w-[44px] min-h-[44px] rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-lg font-extrabold cursor-pointer">+</button>
+          </div>
+        </div>
+
+        <div class="rounded-xl bg-sky-50 border border-sky-200 p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <label for="wf-fish-weight" class="text-xs font-extrabold text-sky-900">น้ำหนักปลาชั่งออก (กก.)</label>
+            <span id="wf-fish-rate" class="text-[11px] font-semibold text-sky-700"></span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="adjustWeighFishWeight(-0.5)" class="min-h-[42px] px-3 rounded-xl bg-white border border-sky-300 text-sm font-bold cursor-pointer">-0.5</button>
+            <input id="wf-fish-weight" type="number" step="0.1" min="0" value="0" oninput="updateWeighFishPreview()" class="w-full min-h-[42px] px-3 rounded-xl border border-sky-400 bg-white text-base font-extrabold text-center tabular-nums" />
+            <button type="button" onclick="adjustWeighFishWeight(0.5)" class="min-h-[42px] px-3 rounded-xl bg-white border border-sky-300 text-sm font-bold cursor-pointer">+0.5</button>
+            <button type="button" onclick="adjustWeighFishWeight(1)" class="min-h-[42px] px-3 rounded-xl bg-white border border-sky-300 text-sm font-bold cursor-pointer">+1</button>
+          </div>
+          <div class="flex justify-end">
+            <button type="button" onclick="setWeighFishWeight(0)" class="text-[11px] font-bold text-sky-700 hover:underline cursor-pointer">ล้างน้ำหนัก</button>
+          </div>
+        </div>
+
+        <!-- สินค้าเพิ่มเติม (ไม่บังคับ) -->
+        <div class="rounded-xl bg-indigo-50/50 border border-indigo-200 p-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <h4 class="text-xs font-extrabold text-indigo-950">🛒 สินค้าเพิ่มเติม (ไม่บังคับ)</h4>
+            <span id="wf-order-total-label" class="text-[11px] font-bold text-indigo-700 tabular-nums">฿0</span>
+          </div>
+          <div class="flex gap-2">
+            <input id="wf-product-search" type="text" placeholder="ค้นหาชื่อสินค้า..." oninput="renderWeighFishProducts()" class="flex-1 min-w-0 min-h-[40px] px-3 rounded-xl border border-indigo-200 bg-white text-xs" />
+            <select id="wf-product-category" onchange="renderWeighFishProducts()" class="min-h-[40px] px-2.5 rounded-xl border border-indigo-200 bg-white text-xs font-semibold text-slate-700 shrink-0"><option value="all">ทุกหมวดหมู่</option></select>
+          </div>
+          <div id="wf-product-list" class="grid grid-cols-2 gap-1.5 max-h-40 overflow-y-auto pr-0.5"></div>
+          <div id="wf-cart-wrap" class="hidden pt-2 border-t border-indigo-200/70 space-y-1.5">
+            <p class="text-[11px] font-bold text-indigo-900">รายการที่เลือก:</p>
+            <div id="wf-cart-list" class="space-y-1"></div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5 items-end">
+          <div>
+            <label for="wf-discount" class="block text-xs font-bold text-slate-700 mb-1">ส่วนลด (บาท)</label>
+            <input id="wf-discount" type="number" min="0" step="1" value="0" oninput="updateWeighFishPreview()" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-bold tabular-nums" />
+          </div>
+          <div class="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-right">
+            <p class="text-[11px] font-semibold text-emerald-700">ยอดสุทธิรวม</p>
+            <p id="wf-total-amount" class="text-xl font-extrabold text-emerald-800 tabular-nums">฿0</p>
+          </div>
+        </div>
+        <p id="wf-calc-summary" class="text-xs font-semibold text-sky-900 bg-sky-50 border border-sky-200 rounded-xl px-3 py-2">ฟรี 0 กก. • เกิน 0 กก. = ฿0 • สินค้า ฿0 • ค่าคันเบ็ด ฿0</p>
+      </div>
+
+      <div class="flex gap-2 pt-2 border-t border-slate-100">
+        <button type="button" onclick="submitWeighFish('pending')" class="min-h-[46px] px-3.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-xs sm:text-sm font-bold cursor-pointer">พักไว้รอระบุบิล</button>
+        <button type="button" onclick="submitWeighFish('instant')" class="flex-1 min-h-[46px] px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold cursor-pointer">ไปหน้าชำระเงิน</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: เพิ่ม/แก้ไขรายการเงินรางวัล -->
+  <div id="modal-cash-prize" class="fixed inset-0 z-[57] hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 id="cpz-title" class="text-lg font-extrabold text-slate-900">+ เพิ่มเงินรางวัล</h3>
+          <p class="text-xs text-slate-500 mt-0.5">บันทึกเป็นปุ่มให้กดเลือกแจกได้เร็วเหมือนรายการสินค้า</p>
+        </div>
+        <button type="button" onclick="closeModal('modal-cash-prize')" class="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 text-2xl font-bold cursor-pointer">×</button>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label for="cpz-name" class="block text-xs font-bold text-slate-700 mb-1">ชื่อรายการรางวัล</label>
+          <input id="cpz-name" type="text" placeholder="เช่น รางวัลปลากิโลสูงสุด" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm" />
+        </div>
+        <div>
+          <label for="cpz-amount" class="block text-xs font-bold text-slate-700 mb-1">จำนวนเงินรางวัล (บาท)</label>
+          <input id="cpz-amount" type="number" min="1" step="1" value="100" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-base font-extrabold tabular-nums" />
+        </div>
+        <div>
+          <label for="cpz-note" class="block text-xs font-bold text-slate-700 mb-1">หมายเหตุ (ไม่บังคับ)</label>
+          <input id="cpz-note" type="text" placeholder="เช่น รอบวันเสาร์-อาทิตย์" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm" />
+        </div>
+      </div>
+      <div class="flex gap-2 pt-2 border-t border-slate-100">
+        <button type="button" onclick="closeModal('modal-cash-prize')" class="min-h-[46px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold cursor-pointer">ยกเลิก</button>
+        <button type="button" onclick="saveCashPrizePreset()" class="flex-1 min-h-[46px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold cursor-pointer">บันทึกเงินรางวัล</button>
+      </div>
+    </div>
+  </div>
+
+    <!-- Modal: ออกบิลกิจกรรม / แจกของรางวัล (สไตล์เปิดบิลขายสินค้า) -->
+  <div id="modal-activity-bill" class="fixed inset-0 z-[58] hidden modal-backdrop flex items-center justify-center p-2 sm:p-4">
+    <div class="bg-white rounded-2xl max-w-4xl w-full p-4 sm:p-5 shadow-2xl space-y-4 max-h-[94vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-2 pb-2 border-b border-slate-100">
+        <div>
+          <h3 class="text-lg font-extrabold text-slate-900">🎁 ออกบิลกิจกรรม / แจกของรางวัล</h3>
+          <p class="text-xs text-slate-500 mt-0.5">เลือกได้หลายรายการ + เงินรางวัล • แยกใบเสร็จต่อรอบ (ACT-...) • ยอดเก็บลูกค้า ฿0.00</p>
+        </div>
+        <button type="button" onclick="closeModal('modal-activity-bill')" class="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 text-2xl font-bold cursor-pointer">×</button>
+      </div>
+
+      <!-- ข้อมูลหัวบิลกิจกรรม -->
+      <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 bg-slate-50 rounded-2xl p-3 border border-slate-200">
+        <div class="sm:col-span-3">
+          <label for="ab-ticket-no" class="block text-xs font-bold text-slate-700 mb-1">เลขตั๋ว (00–99)</label>
+          <div class="flex items-center gap-1.5">
+            <input id="ab-ticket-no" type="text" inputmode="numeric" maxlength="2" placeholder="00-99" oninput="onActivityTicketInput()" onblur="normalizeActivityTicketInput()" class="w-full min-h-[44px] px-2 rounded-xl border border-fuchsia-300 bg-white text-lg font-extrabold text-center text-fuchsia-800 tracking-wider tabular-nums" />
+            <button type="button" onclick="openTicketPicker('activity_bill')" title="เลือกจากตาราง 00–99" class="min-h-[44px] px-2.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-700 text-white text-xs font-bold cursor-pointer shrink-0">ตาราง</button>
+          </div>
+          <div id="ab-ticket-repeat-badge" class="hidden mt-1.5 px-2.5 py-1 rounded-lg bg-amber-100 border border-amber-300 text-[11px] font-bold text-amber-900 text-center"></div>
+        </div>
+        <div class="sm:col-span-4">
+          <label for="ab-event-name" class="block text-xs font-bold text-slate-700 mb-1">ชื่อกิจกรรม / รอบแจก</label>
+          <input id="ab-event-name" type="text" placeholder="เช่น จับฉลาก / นาทีทอง / แจกประจำวัน" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm font-semibold" />
+        </div>
+        <div class="sm:col-span-5">
+          <label for="ab-linked-bill" class="block text-xs font-bold text-slate-700 mb-1">ผูกบิลลูกค้า (ไม่บังคับ)</label>
+          <select id="ab-linked-bill" onchange="onActivityLinkedBillChange()" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm font-semibold">
+            <option value="">— ไม่ผูกบิล —</option>
+          </select>
+        </div>
+        <div class="sm:col-span-4">
+          <label for="ab-distribution-type" class="block text-xs font-bold text-slate-700 mb-1">แจกให้ใคร</label>
+          <select id="ab-distribution-type" class="w-full min-h-[42px] px-3 rounded-xl border border-fuchsia-300 bg-white text-sm font-bold text-slate-800">
+            <option value="แจกลูกค้า">แจกลูกค้า (ของรางวัล/กิจกรรม)</option>
+            <option value="คนในร้านเบิกใช้">คนในร้านเบิกใช้ (ครอบครัว/ทีมงาน)</option>
+          </select>
+        </div>
+        <div class="sm:col-span-4">
+          <label for="ab-recipient" class="block text-xs font-bold text-slate-700 mb-1">ชื่อผู้รับ / ซุ้ม (ไม่บังคับ)</label>
+          <input id="ab-recipient" type="text" placeholder="เช่น คุณเอ • ซุ้ม 3" class="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-sm" />
+        </div>
+        <div class="sm:col-span-4">
+          <label for="ab-note" class="block text-xs font-bold text-slate-700 mb-1">หมายเหตุ (ไม่บังคับ)</label>
+          <input id="ab-note" type="text" placeholder="รายละเอียดเพิ่มเติม..." class="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-sm" />
+        </div>
+        <div class="sm:col-span-12 pt-1">
+          <label class="block text-xs font-bold text-slate-700 mb-1">📸 ถ่าย/อัปโหลดรูปมอบรางวัล (ไม่บังคับ • ซิงก์เก็บลง Google Drive)</label>
+          <div class="flex flex-wrap items-center gap-2">
+            <label class="min-h-[40px] px-3 py-1.5 rounded-xl bg-white border border-fuchsia-300 hover:bg-fuchsia-50 text-fuchsia-800 text-xs font-bold cursor-pointer inline-flex items-center gap-1.5">
+              <span>📷 ถ่ายรูป / เลือกรูป</span>
+              <input id="ab-handover-file" type="file" accept="image/*" capture="environment" onchange="handleActivityHandoverFile(event)" class="hidden" />
+            </label>
+            <div id="ab-handover-preview-wrap" class="hidden flex items-center gap-2">
+              <img id="ab-handover-preview" src="" alt="รูปมอบรางวัล" class="w-12 h-12 rounded-lg object-cover border border-fuchsia-200" />
+              <button type="button" onclick="clearActivityHandoverImage()" class="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer">ลบรูป</button>
+            </div>
+            <span id="ab-handover-status" class="text-[11px] text-slate-500"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- พื้นที่เลือกสินค้า & ตะกร้าของแจก -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div class="lg:col-span-7 space-y-2.5">
+          <div class="flex flex-wrap gap-2">
+            <select id="ab-prod-cat" onchange="renderActivityBillCatalog()" class="min-h-[40px] px-3 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold">
+              <option value="all">ทุกหมวดหมู่</option>
+            </select>
+            <input id="ab-prod-search" type="text" oninput="renderActivityBillCatalog()" placeholder="ค้นหาสินค้าที่จะแจก..." class="flex-1 min-w-[150px] min-h-[40px] px-3 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm" />
+          </div>
+          <div id="ab-products-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-64 overflow-y-auto pr-1"></div>
+
+          <!-- ส่วนเงินรางวัล -->
+          <div class="pt-2 border-t border-slate-200 space-y-2">
+            <p class="text-xs font-extrabold text-rose-700">💵 เงินรางวัล (ไม่บังคับ • ลงรายจ่ายอัตโนมัติ)</p>
+            <div id="ab-cash-presets" class="flex flex-wrap gap-1.5"></div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input id="ab-cash-amount" type="number" min="0" step="1" value="0" oninput="renderActivityBillSummary()" placeholder="จำนวนเงินรางวัล (บาท)" class="min-h-[40px] px-3 rounded-xl border border-rose-300 bg-white text-sm font-extrabold text-rose-700 tabular-nums" />
+              <select id="ab-payment-method" class="min-h-[40px] px-3 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold">
+                <option value="cash">เงินสด</option>
+                <option value="transfer">โอนเงิน / QR</option>
+                <option value="other">อื่นๆ</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- ฝั่งขวา: ตะกร้าของแจก + สรุปต้นทุน -->
+        <div class="lg:col-span-5 flex flex-col justify-between bg-slate-50 rounded-2xl border border-slate-200 p-3 space-y-3">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <h4 class="text-sm font-extrabold text-slate-900">🛒 รายการที่เลือกแจก</h4>
+              <button type="button" onclick="clearActivityBillCart()" class="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer">ล้างตะกร้า</button>
+            </div>
+            <div id="ab-cart-list" class="space-y-1.5 max-h-60 overflow-y-auto pr-1"></div>
+          </div>
+
+          <div class="bg-white rounded-xl border border-slate-200 p-3 space-y-1.5 text-xs">
+            <div class="flex justify-between text-slate-600">
+              <span>จำนวนสินค้าแจก</span>
+              <span id="ab-sum-qty" class="font-bold tabular-nums">0 ชิ้น</span>
+            </div>
+            <div class="flex justify-between text-amber-700">
+              <span>ต้นทุนสินค้าแจก</span>
+              <span id="ab-sum-prod-cost" class="font-bold tabular-nums">฿0.00</span>
+            </div>
+            <div class="flex justify-between text-rose-700">
+              <span>เงินรางวัล (รายจ่าย)</span>
+              <span id="ab-sum-cash" class="font-bold tabular-nums">฿0.00</span>
+            </div>
+            <div class="flex justify-between text-sm font-extrabold text-slate-900 pt-1.5 border-t border-slate-200">
+              <span>ต้นทุนรวมบิลนี้</span>
+              <span id="ab-sum-total-cost" class="tabular-nums text-amber-800">฿0.00</span>
+            </div>
+            <div class="flex justify-between text-xs font-extrabold text-emerald-700">
+              <span>ยอดเก็บจากลูกค้า</span>
+              <span class="tabular-nums">฿0.00 (ฟรี)</span>
+            </div>
+          </div>
+
+          <div class="flex gap-2">
+            <button type="button" onclick="closeModal('modal-activity-bill')" class="min-h-[46px] px-4 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-sm font-bold cursor-pointer">ยกเลิก</button>
+            <button type="button" onclick="submitActivityBill()" class="flex-1 min-h-[46px] px-4 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-700 text-white text-sm font-extrabold cursor-pointer">บันทึก &amp; ออกใบเสร็จ</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: ใบเสร็จกิจกรรม / แจกของรางวัล -->
+  <div id="modal-activity-receipt" class="fixed inset-0 z-[59] hidden modal-backdrop flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-4 sm:p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-2">
+        <h3 class="text-base font-extrabold text-slate-900">🧾 ใบเสร็จกิจกรรม / แจกรางวัล</h3>
+        <button type="button" onclick="closeModal('modal-activity-receipt')" class="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 text-2xl font-bold cursor-pointer">×</button>
+      </div>
+      <div id="activity-receipt-paper" class="rounded-2xl border-2 border-dashed border-fuchsia-300 bg-fuchsia-50/20 p-4 space-y-3 text-sm"></div>
+
+      <!-- กล่องยกเลิกบิล (ไม่ใช้ prompt/confirm ของเบราว์เซอร์) -->
+      <div id="ar-void-box" class="hidden rounded-xl border border-rose-200 bg-rose-50 p-3 space-y-2">
+        <label for="ar-void-reason" class="block text-xs font-bold text-rose-800">ระบุเหตุผลที่ยกเลิกบิลกิจกรรม (จะคืนสต๊อกให้อัตโนมัติ)</label>
+        <input id="ar-void-reason" type="text" placeholder="เช่น แจกผิดรายการ / คีย์เลขตั๋วผิด" class="w-full min-h-[40px] px-3 rounded-xl border border-rose-300 bg-white text-xs sm:text-sm" />
+        <div class="flex gap-2">
+          <button type="button" onclick="toggleActivityVoidBox(false)" class="min-h-[38px] px-3 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer">ยกเลิก</button>
+          <button type="button" onclick="confirmVoidActivityBill()" class="flex-1 min-h-[38px] px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer">ยืนยันยกเลิกบิล &amp; คืนสต๊อก</button>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-2">
+        <button type="button" onclick="saveCurrentActivityReceiptImage()" class="flex-1 min-h-[44px] px-4 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-700 text-white text-sm font-extrabold cursor-pointer">💾 บันทึกรูปใบเสร็จ</button>
+        <button type="button" id="ar-open-void-btn" onclick="toggleActivityVoidBox(true)" class="min-h-[44px] px-4 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs sm:text-sm font-bold cursor-pointer">ยกเลิกบิล (คืนสต๊อก)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: ตารางเลือกเลขตั๋ว 00–99 (ใช้ร่วมกันทุกหน้า) -->
+  <div id="modal-ticket-picker" class="fixed inset-0 z-[70] hidden modal-backdrop flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-4 sm:p-5 shadow-2xl space-y-3 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 id="tp-title" class="text-base font-extrabold text-slate-900">🎟️ เลือกเลขตั๋ว (00–99)</h3>
+          <p id="tp-subtitle" class="text-xs text-slate-500 mt-0.5"></p>
+        </div>
+        <button type="button" onclick="closeModal('modal-ticket-picker')" class="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 text-2xl font-bold cursor-pointer">×</button>
+      </div>
+      <div class="flex flex-wrap gap-2 text-[10px] font-bold text-slate-600">
+        <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-fuchsia-600 inline-block"></span> กำลังเลือก</span>
+        <span id="tp-legend-secondary" class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded bg-slate-200 border border-slate-300 inline-block"></span> ใช้แล้ววันนี้ (ล็อก)</span>
+      </div>
+      <div id="tp-grid" class="grid grid-cols-5 sm:grid-cols-10 gap-1.5"></div>
+      <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+        <button type="button" onclick="clearTicketPickerSelection()" class="min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer">ล้างที่เลือก</button>
+        <div class="flex gap-2">
+          <button type="button" onclick="confirmEmergencyResetTickets()" class="min-h-[40px] px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold cursor-pointer">รีเซ็ตฉุกเฉิน</button>
+          <button type="button" onclick="applyTicketPickerSelection()" class="min-h-[40px] px-4 py-1.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-700 text-white text-xs font-extrabold cursor-pointer">ยืนยัน</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script src="assets/js/core.js?v=20261229-1"></script>
+<script src="assets/js/bills.js?v=20261229-1"></script>
+<script src="assets/js/payments.js?v=20261230-5"></script>
+<script src="assets/js/history.js?v=20261229-2"></script>
+<script src="assets/js/close-pond.js?v=20261229-1"></script>
+<script src="assets/js/expenses.js?v=20261229-1"></script>
+<script src="assets/js/catalog.js?v=20261229-1"></script>
+<script src="assets/js/stock-auth.js?v=20261229-1"></script>
+<script src="assets/js/activities.js?v=20261229-1"></script>
+<script src="assets/js/report.js?v=20261229-1"></script>
+  <!-- Modal: ชำระเงินบางรายการ (เลือกเป็นรายการ) -->
+  <div id="modal-partial-pay" class="fixed inset-0 z-[56] hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-lg font-extrabold text-slate-900">🧾 ชำระเงิน (เลือกเป็นรายการ)</h3>
+          <p id="pp-subtitle" class="text-xs text-slate-500 mt-0.5"></p>
+        </div>
+        <button type="button" onclick="closeModal('modal-partial-pay')" class="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 text-2xl font-bold cursor-pointer">×</button>
+      </div>
+      <div id="pp-items-list" class="space-y-2 max-h-72 overflow-y-auto"></div>
+      <div class="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 flex items-center justify-between">
+        <div>
+          <p class="text-xs font-bold text-amber-800">ยอดรายการที่เลือก</p>
+          <p id="pp-selected-count" class="text-[11px] text-amber-700">เลือก 0 รายการ</p>
+        </div>
+        <p id="pp-total-amount" class="text-2xl font-extrabold text-amber-700 tabular-nums">฿0</p>
+      </div>
+      <div class="flex gap-2 pt-2 border-t border-slate-100">
+        <button type="button" onclick="closeModal('modal-partial-pay')" class="min-h-[46px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold cursor-pointer">ยกเลิก</button>
+        <button type="button" onclick="confirmPartialPaySelection()" class="flex-1 min-h-[46px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold cursor-pointer">ไปหน้าชำระเงินที่เลือก</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: เติมสต๊อก / แก้ไขยอดสต๊อกสินค้า -->
+  <div id="modal-restock-item" class="fixed inset-0 z-[57] hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 id="rs-modal-title" class="text-lg font-extrabold text-slate-900">+ เติมสต๊อกสินค้า</h3>
+          <p id="rs-modal-subtitle" class="text-xs text-slate-500 mt-0.5">บวกจำนวนเข้า "ยอดสั่งซื้อ" และซิงก์เข้า Google Drive</p>
+        </div>
+        <button type="button" onclick="closeModal('modal-restock-item')" class="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 text-2xl font-bold cursor-pointer">×</button>
+      </div>
+      <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100">
+        <button type="button" id="rs-mode-add" onclick="setRestockMode('add')" class="min-h-[40px] rounded-lg bg-white text-brand-700 shadow-sm text-xs sm:text-sm font-extrabold cursor-pointer transition">➕ เติมสต๊อก</button>
+        <button type="button" id="rs-mode-edit" onclick="setRestockMode('edit')" class="min-h-[40px] rounded-lg text-slate-600 text-xs sm:text-sm font-bold cursor-pointer transition">✏️ แก้ไขยอดสต๊อก</button>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label for="rs-category-select" class="block text-xs font-bold text-slate-700 mb-1">หมวดหมู่สินค้า</label>
+          <select id="rs-category-select" onchange="renderRestockProductOptions()" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-semibold">
+            <option value="all">ทุกหมวดหมู่</option>
+          </select>
+        </div>
+        <div>
+          <label for="rs-product-select" class="block text-xs font-bold text-slate-700 mb-1">เลือกสินค้า</label>
+          <select id="rs-product-select" onchange="onRestockProductChange()" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-semibold"></select>
+        </div>
+        <div id="rs-add-section" class="space-y-3">
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label for="rs-qty" class="block text-xs font-bold text-slate-700 mb-1">จำนวนที่สั่งเพิ่ม</label>
+              <input id="rs-qty" type="number" min="1" step="1" value="1" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-bold tabular-nums" />
+            </div>
+            <div>
+              <label for="rs-unit-cost" class="block text-xs font-bold text-slate-700 mb-1">ราคาทุนต่อหน่วย (บาท)</label>
+              <input id="rs-unit-cost" type="number" min="0" step="0.01" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-bold tabular-nums" />
+            </div>
+          </div>
+          <label class="flex items-center gap-2 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-xl p-2.5 cursor-pointer">
+            <input id="rs-record-expense" type="checkbox" class="w-4 h-4 accent-brand-600" />
+            <span>บันทึกเป็นรายจ่ายวันนี้ให้อัตโนมัติ (ตามราคาทุนรวม)</span>
+          </label>
+        </div>
+        <div id="rs-edit-section" class="hidden space-y-2.5">
+          <p id="rs-edit-current-info" class="text-[11px] font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2"></p>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label for="rs-edit-opening" class="block text-xs font-bold text-slate-700 mb-1">ยอดยกมา</label>
+              <input id="rs-edit-opening" type="number" min="0" step="1" oninput="updateRestockEditPreview()" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-bold tabular-nums" />
+            </div>
+            <div>
+              <label for="rs-edit-purchased" class="block text-xs font-bold text-slate-700 mb-1">ยอดสั่งซื้อ</label>
+              <input id="rs-edit-purchased" type="number" min="0" step="1" oninput="updateRestockEditPreview()" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-bold tabular-nums" />
+            </div>
+            <div>
+              <label for="rs-edit-sold" class="block text-xs font-bold text-slate-700 mb-1">ยอดขาย</label>
+              <input id="rs-edit-sold" type="number" min="0" step="1" oninput="updateRestockEditPreview()" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-bold tabular-nums" />
+            </div>
+            <div>
+              <label for="rs-edit-gift" class="block text-xs font-bold text-fuchsia-700 mb-1">แจกรางวัล</label>
+              <input id="rs-edit-gift" type="number" min="0" step="1" oninput="updateRestockEditPreview()" class="w-full min-h-[44px] px-3 rounded-xl border border-fuchsia-300 text-sm font-bold tabular-nums" />
+            </div>
+            <div class="col-span-2">
+              <label for="rs-edit-cost" class="block text-xs font-bold text-slate-700 mb-1">ราคาทุน/หน่วย (บาท)</label>
+              <input id="rs-edit-cost" type="number" min="0" step="0.01" oninput="updateRestockEditPreview()" class="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-bold tabular-nums" />
+            </div>
+          </div>
+          <div id="rs-edit-remain-preview" class="text-xs font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 flex items-center justify-between">
+            <span>ยอดคงเหลือหลังแก้ไข</span>
+            <span id="rs-edit-remain-val" class="tabular-nums">0</span>
+          </div>
+        </div>
+      </div>
+      <div class="flex gap-2 pt-2 border-t border-slate-100">
+        <button type="button" onclick="closeModal('modal-restock-item')" class="min-h-[46px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold cursor-pointer">ยกเลิก</button>
+        <button type="button" id="rs-submit-btn" onclick="handleRestockModalSubmit()" class="flex-1 min-h-[46px] px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold cursor-pointer">ยืนยันเติมสต๊อก</button>
+      </div>
+    </div>
+  </div>
+  <!-- Modal: ระบุจำนวนคันเบ็ดที่ต้องการเพิ่ม -->
+  <div id="modal-add-rod" class="fixed inset-0 z-[57] hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-lg font-extrabold text-slate-900">เพิ่มจำนวนคันเบ็ด</h3>
+          <p id="ar-subtitle" class="text-xs text-slate-500 mt-0.5"></p>
+        </div>
+        <button type="button" onclick="closeModal('modal-add-rod')" class="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 text-2xl font-bold cursor-pointer">×</button>
+      </div>
+      <div class="space-y-3">
+        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 flex items-center justify-between text-sm">
+          <span id="ar-rod-name" class="font-bold text-slate-900"></span>
+          <span id="ar-unit-price" class="font-bold text-brand-700 tabular-nums"></span>
+        </div>
+        <div>
+          <label for="ar-qty-input" class="block text-xs font-bold text-slate-700 mb-1.5">จำนวนคันที่ต้องการเพิ่ม</label>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="stepAddRodQty(-1)" class="min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 hover:bg-slate-200 text-lg font-extrabold cursor-pointer">-</button>
+            <input id="ar-qty-input" type="number" min="1" step="1" value="1" oninput="updateAddRodPreview()" class="flex-1 min-h-[44px] px-3 rounded-xl border border-slate-300 text-center text-lg font-extrabold tabular-nums" />
+            <button type="button" onclick="stepAddRodQty(1)" class="min-w-[44px] min-h-[44px] rounded-xl bg-brand-100 hover:bg-brand-200 text-brand-800 text-lg font-extrabold cursor-pointer">+</button>
+          </div>
+          <div class="flex gap-1.5 mt-2">
+            <button type="button" onclick="setAddRodQty(1)" class="flex-1 min-h-[36px] rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold cursor-pointer">1 คัน</button>
+            <button type="button" onclick="setAddRodQty(2)" class="flex-1 min-h-[36px] rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold cursor-pointer">2 คัน</button>
+            <button type="button" onclick="setAddRodQty(3)" class="flex-1 min-h-[36px] rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold cursor-pointer">3 คัน</button>
+            <button type="button" onclick="setAddRodQty(5)" class="flex-1 min-h-[36px] rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold cursor-pointer">5 คัน</button>
+          </div>
+        </div>
+        <div class="rounded-xl bg-brand-50 border border-brand-200 p-3 flex items-center justify-between">
+          <span class="text-xs font-bold text-brand-800">ยอดรวมที่จะเพิ่ม</span>
+          <span id="ar-total-amount" class="text-2xl font-extrabold text-brand-700 tabular-nums">฿0</span>
+        </div>
+      </div>
+      <div class="flex gap-2 pt-2 border-t border-slate-100">
+        <button type="button" onclick="closeModal('modal-add-rod')" class="min-h-[46px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold cursor-pointer">ยกเลิก</button>
+        <button type="button" onclick="confirmAddRodQty()" class="flex-1 min-h-[46px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold cursor-pointer">ไปหน้าชำระเงิน</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: แจ้งเตือนให้ใส่รหัสผ่าน (API Token) สำหรับเครื่องใหม่ -->
+  <div id="modal-api-token-prompt" class="fixed inset-0 z-[90] hidden bg-slate-900/95 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
+      <div class="space-y-1">
+        <h3 class="text-lg font-extrabold text-slate-900">🔐 กรุณาใส่รหัสผ่าน (API Token)</h3>
+        <p id="atp-reason" class="text-xs text-slate-600 leading-relaxed">เครื่องนี้ยังไม่ได้กรอกรหัสผ่านสำหรับเชื่อมต่อระบบ Google Sheet / Drive รหัสจะถูกเก็บไว้เฉพาะในเครื่องนี้เท่านั้น</p>
+      </div>
+      <div class="space-y-2">
+        <label for="atp-input" class="block text-xs font-bold text-slate-700">รหัส API Token</label>
+        <div class="flex gap-1.5">
+          <input id="atp-input" type="password" autocomplete="off" placeholder="กรอกรหัสผ่านของร้าน..." onkeydown="if(event.key==='Enter'){event.preventDefault();submitApiTokenPrompt();}" class="flex-1 min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand-500" />
+          <button type="button" id="atp-toggle-btn" onclick="toggleApiTokenPromptVisibility()" class="min-w-[44px] min-h-[44px] px-2.5 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-sm cursor-pointer" title="แสดง/ซ่อนรหัส">👁️</button>
+        </div>
+        <div id="atp-status" class="hidden rounded-xl p-2.5 text-xs font-bold"></div>
+      </div>
+      <div class="flex pt-2 border-t border-slate-100">
+        <button type="button" id="atp-submit-btn" onclick="submitApiTokenPrompt()" class="w-full min-h-[46px] px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold cursor-pointer">ยืนยัน &amp; เข้าใช้งาน</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: ยืนยันยกเลิกบิลที่ปิดแล้ว (ต้องกรอก API_TOKEN ใหม่ทุกครั้ง) -->
+  <div id="modal-cancel-bill-token" class="fixed inset-0 z-[80] hidden modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4 border border-rose-200">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-extrabold text-rose-700">🗑️ ยืนยันยกเลิกบิล</h3>
+          <p id="cb-bill-summary" class="text-xs font-bold text-slate-700 mt-1"></p>
+        </div>
+        <button type="button" onclick="closeModal('modal-cancel-bill-token')" class="text-slate-400 hover:text-slate-700 text-xl font-bold cursor-pointer">×</button>
+      </div>
+      <div class="rounded-xl bg-rose-50 border border-rose-200 p-3 text-[11px] text-rose-800 space-y-1">
+        <p class="font-bold">คำเตือน: การยกเลิกบิลจะดำเนินการดังนี้</p>
+        <p>• ลบบิลออกจากระบบเว็บ คืนยอดสต๊อกสินค้า และปลดล็อกเลขตั๋ว (กรณีบิลวันนี้)</p>
+        <p>• ส่งคำสั่งไปลบแถวใน Google Sheet (<b>รายละเอียดบิล</b> และ <b>ประวัติชำระและสลิป</b>) และคำนวณสรุปยอดรายวันใหม่</p>
+      </div>
+      <div class="space-y-1.5">
+        <label for="cb-token-input" class="block text-xs font-bold text-slate-700">กรอกรหัส API_TOKEN เพื่อยืนยันการลบ (ต้องกรอกใหม่ทุกครั้ง)</label>
+        <div class="flex gap-2">
+          <input id="cb-token-input" type="password" autocomplete="off" placeholder="ใส่รหัส API_TOKEN..." class="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono focus:border-rose-500 focus:outline-none" onkeydown="if(event.key==='Enter'){event.preventDefault();confirmCancelPaidBill();}" />
+          <button type="button" id="cb-token-toggle-btn" onclick="toggleCancelBillTokenVisibility()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs cursor-pointer">👁️</button>
+        </div>
+      </div>
+      <div id="cb-status" class="hidden rounded-xl p-2.5 text-xs font-bold"></div>
+      <div class="flex gap-2 pt-1">
+        <button type="button" onclick="closeModal('modal-cancel-bill-token')" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer">ยกเลิก</button>
+        <button type="button" id="cb-confirm-btn" onclick="confirmCancelPaidBill()" class="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer">ยืนยันลบบิล</button>
+      </div>
+    </div>
+  </div>
+
+</body>
+=======
 <!DOCTYPE html>
 <html lang="th">
 <head>
@@ -1633,4 +3266,5 @@
   </div>
 
 </body>
+>>>>>>> cc0da40eae68cc0aa477916a5c53161f227038e4
 </html>
