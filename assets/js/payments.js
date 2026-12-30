@@ -578,7 +578,11 @@ function canvasToEscPosRasterBase64_(canvas) {
             const idx = (y * width + x) * 4;
             const a = imgData[idx + 3];
             const lum = a < 128 ? 255 : (0.299 * imgData[idx] + 0.587 * imgData[idx + 1] + 0.114 * imgData[idx + 2]);
+<<<<<<< HEAD
+            if (lum < 165) b |= (1 << (7 - bit));
+=======
             if (lum < 140) b |= (1 << (7 - bit));
+>>>>>>> 5c57f2b68159746f0597c3d7a3a5bdb2231804c5
           }
         }
         parts.push(b);
