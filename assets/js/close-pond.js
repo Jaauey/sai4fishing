@@ -98,7 +98,7 @@ function getClosePondPayload(dateStr) {
         recipient: String(l.recipient || ''),
         note: String(l.note || ''),
         paymentMethod: cashAmt > 0 ? paymentMethodLabel(l.paymentMethod || 'cash') : '',
-        receiptImageUrl: String(l.receiptImageUrl || ''),
+        receiptImageUrl: sanitizeDriveImageUrl(l.receiptImageUrl || ''),
         handoverImageUrl: String(l.handoverImageUrl || ''),
         expenseId: String(l.expenseId || '')
       };
@@ -109,7 +109,7 @@ function getClosePondPayload(dateStr) {
   let dayFishCost = 0;
   let dayFreeRods = 0;
   (bills || []).forEach((b) => {
-    if (!b || b.status === 'cancelled' || b.status === 'voided' || b.isVoided) return;
+    if (!b || b.voided || b.isVoided || b.status === 'cancelled' || b.status === 'voided') return;
     (b.rods || []).forEach((r) => {
       const rName = String(r.name || 'คันเบ็ด').trim();
       const rQty = Math.max(0, Number(r.qty) || 0);
@@ -179,9 +179,26 @@ function selectClosePondDate(dateStr) {
   renderClosePondSummary();
 }
 
+function clearClosedDatePaidBills(dateStr) {
+  const target = String(dateStr || '').trim();
+  if (!target) return;
+  const before = (appState.paidBills || []).length;
+  appState.paidBills = (appState.paidBills || []).filter((b) => toLocalDateStr(b.paidAt) !== target);
+  const removed = before - appState.paidBills.length;
+  if (removed > 0) {
+    saveState(true);
+    if (typeof syncStateToDrive === 'function') syncStateToDrive(false);
+    renderHeaderAndKPIs();
+    renderHistory();
+    renderClosePondSummary();
+    if (typeof showToast === 'function') showToast(`ล้างบิลเก่าที่ปิดแล้ววันที่ ${target} (${removed} บิล) เรียบร้อย`);
+  }
+}
+
 function renderClosePondPendingDatesBanner(selectedDate) {
   const banner = document.getElementById('cp-pending-dates-banner');
   if (!banner) return;
+  const closedDates = new Set((appState.closePondHistory || []).map((h) => String(h.date || '').trim()).filter(Boolean));
   const byDate = {};
   (appState.paidBills || []).forEach((b) => {
     if (b.voided) return;
@@ -197,15 +214,32 @@ function renderClosePondPendingDatesBanner(selectedDate) {
     banner.classList.add('hidden');
     return;
   }
-  banner.innerHTML = `
-    <p class="font-bold">⚠️ พบบิลที่ชำระแล้วค้างส่งจากวันที่อื่น</p>
-    <div class="flex flex-wrap gap-2">
-      ${pendingDates.map((d) => {
-        const info = byDate[d];
-        return `<button type="button" onclick="selectClosePondDate('${escapeHtml(d)}')" class="min-h-[42px] px-3.5 py-2 rounded-xl bg-white hover:bg-amber-100 border border-amber-400 text-amber-900 text-xs font-bold cursor-pointer transition">สลับไปวันที่ ${escapeHtml(d)} (${info.count} บิล • ${formatCurrency(info.total)})</button>`;
-      }).join('')}
-    </div>
-  `;
+  const unclosedDates = pendingDates.filter((d) => !closedDates.has(d));
+  const staleClosedDates = pendingDates.filter((d) => closedDates.has(d));
+  const sections = [];
+  if (unclosedDates.length > 0) {
+    sections.push(`
+      <p class="font-bold">⚠️ พบบิลที่ชำระแล้วค้างส่งจากวันที่อื่น</p>
+      <div class="flex flex-wrap gap-2">
+        ${unclosedDates.map((d) => {
+          const info = byDate[d];
+          return `<button type="button" onclick="selectClosePondDate('${escapeHtml(d)}')" class="min-h-[42px] px-3.5 py-2 rounded-xl bg-white hover:bg-amber-100 border border-amber-400 text-amber-900 text-xs font-bold cursor-pointer transition">สลับไปวันที่ ${escapeHtml(d)} (${info.count} บิล • ${formatCurrency(info.total)})</button>`;
+        }).join('')}
+      </div>
+    `);
+  }
+  if (staleClosedDates.length > 0) {
+    sections.push(`
+      <p class="font-bold text-slate-700 mt-1">ℹ️ พบบิลเก่าค้างจากวันที่ปิดบ่อไปแล้ว (ห้ามปิดบ่อซ้ำ)</p>
+      <div class="flex flex-wrap gap-2">
+        ${staleClosedDates.map((d) => {
+          const info = byDate[d];
+          return `<button type="button" onclick="clearClosedDatePaidBills('${escapeHtml(d)}')" class="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-rose-50 border border-slate-300 hover:border-rose-300 text-slate-700 hover:text-rose-700 text-xs font-bold cursor-pointer transition">ล้างบิลเก่าวันที่ ${escapeHtml(d)} (${info.count} บิล • ${formatCurrency(info.total)})</button>`;
+        }).join('')}
+      </div>
+    `);
+  }
+  banner.innerHTML = sections.join('');
   banner.classList.remove('hidden');
 }
 
@@ -368,7 +402,15 @@ async function handleClosePondSendClick() {
     }
     const tReg = ensureTicketRegistry();
     tReg[dateStr] = [];
-    saveState();
+    saveState(true);
+    let driveSyncedAfterClose = false;
+    if (typeof syncStateToDrive === 'function') {
+      // Wait briefly if another background sync is still finishing
+      for (let w = 0; w < 6 && typeof isDriveSyncing !== 'undefined' && isDriveSyncing; w++) {
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      driveSyncedAfterClose = await syncStateToDrive(false);
+    }
     renderHeaderAndKPIs();
     renderHistory();
     renderClosePondSummary();
@@ -384,7 +426,7 @@ async function handleClosePondSendClick() {
     if (warnParts.length > 0) {
       setClosePondStatus(`ส่งเข้า Google Sheet แล้ว (${deletedCount} บิล${receiptInfo}${slipInfo}) ⚠️ ข้อควรตรวจ: ${warnParts.join(' | ')}`, true);
     } else {
-      setClosePondStatus(`ส่งเข้า Google Sheet เรียบร้อย (รวมสต๊อกประจำวัน) ยกยอดคงเหลือไปวันถัดไปแล้ว และลบบิล ${deletedCount} บิล${receiptInfo}${slipInfo}`);
+      setClosePondStatus(`ส่งเข้า Google Sheet เรียบร้อย (รวมสต๊อกประจำวัน) ยกยอดคงเหลือไปวันถัดไปแล้ว และลบบิล ${deletedCount} บิล${receiptInfo}${slipInfo}${driveSyncedAfterClose ? ' • ซิงก์ Drive ล่าสุดแล้ว' : ''}`);
     }
     setClosePondProgress(100, 'ปิดบ่อตกปลาเรียบร้อย!', true);
   } catch (e) {
